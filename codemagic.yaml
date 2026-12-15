@@ -1,10 +1,11 @@
 # Codemagic CI/CD — LocalMind X（Flutter iOS → TestFlight）
+#
 # 部署步骤见 docs/codemagic-testflight.md
 #
-# 使用前置条件（Codemagic 控制台配置）：
-#   1. Team integrations → App Store Connect → Developer Portal 里添加 API Key，
-#      名称必须为 `LocalMind ASC API Key`（与本文件 integrations.app_store_connect 一致）
-#   2. 应用级环境变量添加 XCODE_TEAM_ID = 你的 Apple Team ID（App Store Connect → Membership 页面，10 位）
+# Codemagic 控制台配置（Personal Account / Deheng Xu）：
+#   1. Integrations → Developer Portal 已接入 App Store Connect API Key「App Manager」
+#      （Key ID T68YDSF4ZT），本文件 integrations.app_store_connect 直接复用它
+#   2. Apple Team ID = 375GT6S3QN（与 2MobileScreen 同一开发者账号），写在 environment.vars
 workflows:
   ios-testflight:
     name: iOS TestFlight
@@ -21,12 +22,18 @@ workflows:
           source: true
 
     integrations:
-      app_store_connect: LocalMind ASC API Key
+      app_store_connect: App Manager
 
     environment:
       flutter: 3.44.0
       xcode: latest
       cocoapods: default
+      # 自动签名：用「App Manager」这把 ASC key 自动建证书与描述文件
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: top.headwindx.localmind
+      vars:
+        XCODE_TEAM_ID: 375GT6S3QN
 
     scripts:
       # 仓库里的 DEVELOPMENT_TEAM 是原作者的团队 ID，CI 里用 XCODE_TEAM_ID 覆盖
@@ -39,12 +46,32 @@ workflows:
             rm ios/Runner.xcodeproj/project.pbxproj.bak
             echo "DEVELOPMENT_TEAM overridden to $XCODE_TEAM_ID"
           else
-            echo "::error::XCODE_TEAM_ID 未配置，无法签名。请在 Codemagic 环境变量中添加它（见 docs/codemagic-testflight.md）"
+            echo "::error::XCODE_TEAM_ID 未配置，无法签名（见 docs/codemagic-testflight.md）"
             exit 1
           fi
 
       - name: Get Flutter packages
-        script: flutter packages pub get
+        script: flutter pub get
+
+      - name: Update profiles
+        script: xcode-project use-profiles
+
+      # 导出选项：app-store + 自动签名；不写 destination，交给 codemagic publishing 阶段上传
+      - name: Write export options
+        script: |
+          cat > $CM_BUILD_DIR/ios/ExportOptions-CI.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>375GT6S3QN</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
 
       # build 号用 Codemagic 每次构建自增的 PROJECT_BUILD_NUMBER，
       # TestFlight 要求每次上传的 CFBundleVersion 递增
@@ -54,12 +81,13 @@ workflows:
           flutter build ipa \
             --release \
             --build-number=$PROJECT_BUILD_NUMBER \
-            --export-options-plist=$FCI_BUILD_DIR/ios/ExportOptions.plist
+            --export-options-plist=$CM_BUILD_DIR/ios/ExportOptions-CI.plist
+
+    artifacts:
+      - $CM_BUILD_DIR/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
 
     publishing:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
-        # 需在 App Store Connect → TestFlight 里先建好同名内部测试组
-        beta_groups:
-          - Internal Testers
