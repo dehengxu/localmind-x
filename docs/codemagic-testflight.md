@@ -7,9 +7,15 @@
 > Bundle ID `com.prodbits.apps.LocalLLMX`、Team ID `375GT6S3QN`（见 3.4）。
 > App ID `com.prodbits.apps.LocalLLMX` 已在 Apple Developer 后台注册，并已启用
 > Push Notifications capability。
-> **当前状态（2027-01-01 实测）**：ASC 应用记录与 app_store 描述文件已就绪
-> （构建里已取到 `IOS_APP_STORE LocalMind X ios_app_store 1798803281`），
-> 剩下的阻塞是 iOS 侧的 Swift 编译错误，见第七节。
+> **当前状态（2027-01-01 实测）**：
+> - 发布证书与 app_store 描述文件**已就绪**（证书 `Apple Distribution: Deheng Xu`，两张，分别到
+>   2027-10-13 / 2028-01-01；profile `33Z2NYLTLR` "LocalMind X ios_app_store 1798803281"，
+>   ACTIVE，有效期到 2028-01-01）—— 这是 Codemagic 的 `app-store-connect fetch-signing-files --create`
+>   顺手建出来的。
+> - 但 **App Store Connect 里仍然没有 `com.prodbits.apps.LocalLLMX` 的应用记录**
+>   （ASC API `GET /v1/apps?filter[bundleId]=com.prodbits.apps.LocalLLMX` 返回 0 条，2027-01-01 核）。
+>   **描述文件存在 ≠ 应用记录存在**：没有应用记录，签名导出照样能过，但上传 TestFlight 必失败（见 7.2）。
+> - iOS 编译错误已全部修掉，`flutter build ipa` 现在能产出 ipa（69.0MB）。
 > 签名走 Codemagic 官方 **alternative code signing methods**：构建脚本里用
 > `app-store-connect fetch-signing-files --create` 从 Apple 侧取/建发布证书与 App Store
 > 描述文件，再用 `xcode-project use-profiles` 写入工程签名设置；**不需要**往 Codemagic
@@ -62,9 +68,12 @@
 > TestFlight 构建会挂在这条记录下；后续正式上架也复用它。名称、图标、截图等可以之后再补，
 > 但 **TestFlight 对外测试需要填完隐私政策等信息**；仅内部测试不强制。
 
-> **已就位（2027-01-01 实测）**：`ios-testflight` 构建已能取到 `com.prodbits.apps.LocalLLMX` 的
-> `IOS_APP_STORE` 描述文件（`LocalMind X ios_app_store 1798803281`），说明这条应用记录已存在，
-> 签名链路可用；当前构建失败的原因是 iOS 编译错误，不是签名（见第七节）。
+> **未就位（2027-01-01 核）**：ASC API `GET /v1/apps?filter[bundleId]=com.prodbits.apps.LocalLLMX`
+> 返回 **0 条** —— 应用记录仍然不存在，得由 Account Holder 本人在网页端建。
+> 注意：构建里能取到 `IOS_APP_STORE` 描述文件（`LocalMind X ios_app_store 1798803281`）
+> **不能**当成应用记录已存在的证据 —— 那个 profile 是 Codemagic 的
+> `fetch-signing-files --create` 自己建的，它只要求 bundle id 在开发者后端注册过，不要求 ASC 有应用记录。
+> 上传阶段才会因缺应用记录而失败（原文见 7.2）。
 
 ### 2.4 创建内部测试组
 
@@ -224,6 +233,7 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
 | `6b378bea0da2ce827fdef717` | `No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"` |
 | `6b378e21a348387bbac3abf1` | 已越过签名阶段，卡在 Swift 编译：`Cannot find 'OsBackgroundDownloadManager' in scope`（`ios/Runner/AppDelegate.swift:35`、`:46`） |
 | `6b3792aea348387bbac3ae1b` | 已越过签名阶段，仍卡在 Swift 编译：`'async' property access in a function that does not support concurrency`（`ios/Runner/OsBackgroundDownloadManager.swift:128`） |
+| `6b379c3040b7659d78a631b0` | **签名、编译、ipa 全通**，只卡在上传：`Unable to find Apple ID for Bundle ID 'com.prodbits.apps.LocalLLMX' on platform 'iOS App'. Either create this app in App Store Connect first, or provide the Apple ID directly with --apple-id <id>. (19)` |
 
 解释：
 
@@ -232,12 +242,14 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
    已存在的应用记录。ASC 里还没建这条记录 → 拿不到描述文件 → 报
    `No matching profiles found for bundle identifier "..." and distribution type "app_store"`。
    **这一步只能由账号的 Account Holder 在网页端建应用记录，CI 绕不过去**（见 2.3）。
-2. **签名阻塞已经解除**：最新一次 main 构建（`6b3792aea348387bbac3ae1b`）里
+2. **签名/导出链路现在是通的**（但这不代表应用记录存在）：main 构建
+   `6b3792aea348387bbac3ae1b` 与 `6b379c3040b7659d78a631b0` 里
    `Fetch signing files` 成功取到了 `IOS_APP_STORE LocalMind X ios_app_store 1798803281`
-   （bundle id = `com.prodbits.apps.LocalLLMX`，Team `375GT6S3QN`，证书 `Apple Distribution: Deheng Xu`），
-   `Set up code signing settings` 也成功写好了 `ExportOptions-CI.plist`。
-   也就是说 **ASC 应用记录与描述文件这条链路现在是通的**。
-3. **剩下的唯一拦路虎是编译错误**，与 ASC 无关：
+   （bundle id = `com.prodbits.apps.LocalLLMX`，Team `375GT6S3QN`，证书 `Apple Distribution: Deheng Xu`，
+   证书到期 2027-10-13），`Set up code signing settings` 也成功写好了 `ExportOptions-CI.plist`。
+   **注意**：这个 profile 是 `--create` 顺手建的，只要求 bundle id 在开发者后台注册过，
+   **不要求 ASC 有应用记录**（ASC API 查 `com.prodbits.apps.LocalLLMX` 仍是 0 条）。
+3. **iOS 编译错误已全部修掉**（与 ASC 无关）：
    - `ios/Runner/OsBackgroundDownloadManager.swift` 曾**没有被加入 Xcode 工程的 Sources 编译阶段**
      （`ios/Runner.xcodeproj/project.pbxproj` 里查不到这个文件），所以 `AppDelegate.swift`
      引用不到 `OsBackgroundDownloadManager` 这个类型；
@@ -253,6 +265,38 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
 
    这类问题正是 `ios-build-check` 这条工作流能提前暴露的：不签名、不依赖 ASC 应用记录，
    几分钟就能把「代码编不编得过」单独验出来。
+
+4. **现在只剩「ASC 应用记录」这一步**。构建 `6b379c3040b7659d78a631b0`（main，workflow `ios-testflight`）
+   的步骤结果：`Override Xcode development team` → `Get Flutter packages` → `Set up keychain` →
+   `Fetch signing files` → `Add certificates to keychain` → `Set up code signing settings` →
+   **`Build ipa` 全部 success**（`✓ Built IPA to build/ios/ipa (69.0MB)`，产物 `localmind.ipa`，
+   Version 1.9.1 / build 13），只在最后的 **Publishing** 阶段失败。原文：
+
+   ```
+   Publishing artifact localmind.ipa
+   Publish "/Users/builder/clone/build/ios/ipa/localmind.ipa" to App Store Connect
+   App name: LocalMind
+   Bundle identifier: com.prodbits.apps.LocalLLMX
+   Certificate expires: 2027-10-13T00:47:10.000+0000
+   Distribution type: App Store
+   Version code: 13
+   Version: 1.9.1
+
+   2027-01-01 12:42:15.513 ERROR: [altool.761F0359C0] Unable to find Apple ID for Bundle ID
+   'com.prodbits.apps.LocalLLMX' on platform 'iOS App'. Either create this app in App Store Connect
+   first, or provide the Apple ID directly with --apple-id <id>. (19)
+   2027-01-01 12:42:15.513 ERROR: [altool.main] ExitFailure (31)
+
+   Failed to upload archive at "/Users/builder/clone/build/ios/ipa/localmind.ipa"
+   Failed to publish /Users/builder/clone/build/ios/ipa/localmind.ipa
+
+   Publishing failed :|
+   Failed to publish localmind.ipa to App Store Connect.
+   ```
+
+   报错本身就把结论写明了：**「Either create this app in App Store Connect first」** ——
+   缺的是 ASC 应用记录，**不要**改 bundle id 去绕。Account Holder 在网页端建完记录后，
+   重跑一次 `ios-testflight` 即可（同一份 ipa 也能用 Transporter 手工上传）。
 
 ### 7.3 `ios-build-check` 实测结果（两次）
 
@@ -318,8 +362,72 @@ Swift Compiler Error (Xcode): 'async' property access in a function that does no
    状态变成 **Ready to Test**；iPhone 装 TestFlight App 即可安装（详见第四节）。
 4. **如果 ASC 上用的 bundle id 不是 `com.prodbits.apps.LocalLLMX`**：不用改仓库，
    在 Codemagic 变量组 `app_store` 里加一个变量即可（二选一）：
-   - `BUNDLE_ID_OVERRIDE` = 你的 bundle id（推荐，优先级最高）；
-   - `BUNDLE_ID` = 你的 bundle id（同名覆盖，组变量优先于 `codemagic.yaml` 里 `vars` 的默认值）。
+   - `BUNDLE_ID_OVERRIDE` = 你的 bundle id（**推荐，优先级最高，一定生效**）；
+   - `BUNDLE_ID` = 你的 bundle id（同名覆盖，依赖 Codemagic 侧的同名变量解析，见 7.5）。
 
    `codemagic.yaml` 里 `vars.BUNDLE_ID` 只是默认值，生效值由 `ios-testflight` 的
    **Resolve bundle id** 步骤算出，结果写进 `CM_ENV` 传给后面的签名步骤（签名逻辑本身没改）。
+
+### 7.5 `BUNDLE_ID` 解析优先级的验证方式
+
+`ios-testflight` 的 **Resolve bundle id** 步骤按下面的顺序算出生效值，并写进 `CM_ENV`：
+
+```
+BUNDLE_ID_OVERRIDE（变量组） > BUNDLE_ID（变量组同名 / yaml vars 默认值） > 硬编码兜底 com.prodbits.apps.LocalLLMX
+```
+
+**验证方式（一次就能验完，推荐在控制台做）**：
+
+1. Codemagic 控制台 → 应用 `localmind-x` → **Environment variables** → 变量组 `app_store` →
+   新增变量 `BUNDLE_ID_OVERRIDE` = `com.probe.example`（随便一个测试用 bundle id）。
+2. 触发一次 `ios-testflight`（控制台 Start build 选 `ios-testflight` + `main`，
+   或 `POST /builds` 带 `{"appId":"6b2096ef026f018c9f2c981a","workflowId":"ios-testflight","branch":"main"}`）。
+3. 看构建日志里 **Resolve bundle id** 步骤的输出，应打印：
+
+   ```
+   生效的 Bundle ID：com.probe.example
+   ```
+
+   这行就是生效值；后面的 `Fetch signing files` 会拿它去 Apple 侧找描述文件
+   （测试 bundle id 找不到描述文件是预期结果，说明覆盖确实生效了）。
+4. 把 `BUNDLE_ID_OVERRIDE` 删掉（或改回目标 bundle id），再跑一次，应打印
+   `生效的 Bundle ID：com.prodbits.apps.LocalLLMX`。
+
+**已验证 / 未验证（截至 2027-01-01）**：
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| 步骤能跑、生效值会打印 | ✅ 已验证 | 构建 `6b3799cf23ec5b5808165c1b`，日志 `生效的 Bundle ID：com.prodbits.apps.LocalLLMX` |
+| 优先级逻辑本身 | ✅ 已验证 | 脚本按 5 种输入（默认值 / 同名覆盖 / OVERRIDE / 全空 / 无 `CM_ENV`）本地跑过，结果符合预期 |
+| `BUNDLE_ID_OVERRIDE` 覆盖生效 | ⚠️ **未能在本部署实测** | 本部署的 `POST /builds` 会忽略 `environmentVariables` 参数（带 `BUNDLE_ID_OVERRIDE=com.override.probe.example` 触发，步骤仍打印 yaml 默认值）；只能等控制台里真的加了变量再验 |
+| 变量组同名 `BUNDLE_ID` 压过 yaml `vars` | ⚠️ **未验证** | 同上，同名变量与 yaml `vars` 冲突时哪边赢，属于 Codemagic 平台行为，本部署无法模拟；**因此请优先用 `BUNDLE_ID_OVERRIDE`**（名字不同，不会同名冲突，脚本里优先级最高） |
+
+> **另外一个坑（实测）**：变量组 `app_store` 里的签名凭据（`APP_STORE_CONNECT_*`、`CERTIFICATE_PRIVATE_KEY`）
+> **只会被注入到「已加入 watched branches」分支的构建**。在 `ci/w1-build-check` 上跑 `ios-testflight` 时，
+> `Fetch signing files` 直接报 `Cannot save Signing Certificates without certificate private key`
+> —— 因为那个分支没在 watched branches 里。`ios-build-check` 不需要这些凭据，所以不受影响。
+
+## 八、控制台一次性配置 checklist（含截图位置）
+
+> 下面几项都在 **Codemagic 控制台**（codemagic.io）里做，每次改应用配置时对照勾一遍。
+> 截图放到 `docs/images/` 下对应文件名，方便以后照着做。
+
+- [ ] **把 `ci/**` 加进 watched branches**（否则 push 到 `ci/*` 分支不会自动起构建）
+  - 位置：codemagic.io → 应用 `localmind-x` → **Triggers**（触发）标签页 →
+    **Watched branches / 关注的分支** 输入框（部分版本叫 **Build triggers**）→
+    填 `ci/**`（或逐个填具体分支名）。
+  - 截图位置：`docs/images/codemagic-watched-branches.png` —— 截「Triggers 标签页 + Watched branches
+    输入框里已填 `ci/**`」这一块，入镜包含左侧应用名与标签页。
+  - 验证：往 `ci/` 下任意分支 push 一次，应用页 **Builds** 里应出现新的 workflow 运行记录。
+    不出现就回头看本项。
+
+- [ ] **确认 webhook 已创建**（push 事件的入口）
+  - 位置：应用 `localmind-x` → **Webhooks** → 复制 payload URL（官方口径：从应用设置里复制，不要自己拼）。
+  - 截图位置：`docs/images/codemagic-webhooks.png`（待补）。
+
+- [ ] **变量组 `app_store` 里配签名凭据**（见 3.5）
+  - 位置：应用 `localmind-x` → **Environment variables** → 组 `app_store`。
+  - 截图位置：`docs/images/codemagic-env-vars-app-store.png`（待补，**注意别把私钥原文截进去**）。
+
+- [ ] **（可选）变量组 `app_store` 里加 `BUNDLE_ID_OVERRIDE`**：只在 ASC 应用的 bundle id
+  与 `com.prodbits.apps.LocalLLMX` 不同时才需要，验证方式见 7.5。

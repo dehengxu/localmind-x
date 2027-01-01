@@ -105,11 +105,13 @@ workflows:
       vars:
         XCODE_TEAM_ID: 375GT6S3QN
         # Bundle ID 默认值。真正生效的值由下面的「Resolve bundle id」步骤算出，优先级：
-        #   1) 变量组 app_store 里的 BUNDLE_ID_OVERRIDE —— 最高优先级，专门用来覆盖；
-        #   2) 变量组 app_store 里的同名变量 BUNDLE_ID —— 组变量优先于这里 yaml 里的默认值；
-        #   3) 这里写的默认值 com.prodbits.apps.LocalLLMX。
+        #   1) 变量组 app_store 里的 BUNDLE_ID_OVERRIDE —— 最高优先级，专门用来覆盖，一定生效；
+        #   2) BUNDLE_ID —— 变量组里的同名变量优先于这里 yaml 里的默认值
+        #      （这一条依赖 Codemagic 平台侧的同名变量解析，未在本部署实测，要覆盖建议用 1）；
+        #   3) 硬编码兜底 com.prodbits.apps.LocalLLMX。
         # 为什么要留一个覆盖入口：ASC 上的应用记录可能不是这个 bundle id，
         # 换 bundle id 不该靠改仓库（会逼所有人跟着改），而该靠变量组。
+        # 验证方式见 docs/codemagic-testflight.md 7.5。
         BUNDLE_ID: com.prodbits.apps.LocalLLMX
 
     scripts:
@@ -132,8 +134,10 @@ workflows:
 
       # 解析真正生效的 Bundle ID，结果写进 CM_ENV，后面的签名步骤照旧用 $BUNDLE_ID。
       # 覆盖方式（在 Codemagic 变量组 app_store 里加变量，二选一）：
-      #   BUNDLE_ID_OVERRIDE —— 显式覆盖，最高优先级；
-      #   BUNDLE_ID          —— 同名覆盖，组变量优先于 codemagic.yaml 里的 vars 默认值。
+      #   BUNDLE_ID_OVERRIDE —— 显式覆盖，最高优先级，一定生效（推荐）；
+      #   BUNDLE_ID          —— 同名覆盖，是否压过 codemagic.yaml 里的 vars 默认值取决于
+      #                        Codemagic 平台侧的同名变量解析，未实测，用 1 更稳。
+      # 本步骤会打印「生效的 Bundle ID：xxx」，对照该行即可确认覆盖是否生效。
       - name: Resolve bundle id
         script: |
           set -e
