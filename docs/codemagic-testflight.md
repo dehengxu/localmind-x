@@ -248,6 +248,8 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
    Flutter 3.44 的 AppDelegate`），修完之后暴露出第三条：`OsBackgroundDownloadManager.swift:129`
    的 `session?.allTasks` 在同步函数里访问 —— 新版 SDK 里 `URLSession.allTasks` 已是 `async` 属性，
    报 `'async' property access in a function that does not support concurrency`。
+   第三条也已由 main 上的 `fix(ios): 用本地任务表替代 async 的 URLSession.allTasks 以通过新版 SDK 编译`
+   修掉（改用本地任务表，不再读 `allTasks`）。
 
    这类问题正是 `ios-build-check` 这条工作流能提前暴露的：不签名、不依赖 ASC 应用记录，
    几分钟就能把「代码编不编得过」单独验出来。
@@ -259,7 +261,8 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
 | 构建 ID | 代码状态 | 结果 |
 | --- | --- | --- |
 | `6b37918d0fdfac735f6f09c5` | iOS 编译错误修复前 | **failed** —— 两个 Swift 编译错误 |
-| `6b3793ed0ebdf1dee9368280` | 合入 main 的 iOS 修复后 | **failed** —— 前两个错误消失，剩第三个 Swift 编译错误 |
+| `6b3793ed0ebdf1dee9368280` | 合入 main 的第一个 iOS 修复后 | **failed** —— 前两个错误消失，剩第三个 Swift 编译错误 |
+| `6b37967bd76aa94f0a4e2171` | 合入 main 的第二个 iOS 修复后 | **finished（success）** —— `✓ Built build/ios/iphoneos/Runner.app (131.2MB)` |
 
 两次都是 `Get Flutter packages` → success，`Build iOS without code signing` → failed，
 **失败在 Xcode 编译阶段，不是签名阶段**。日志关键行：
@@ -296,11 +299,12 @@ Swift Compiler Error (Xcode): 'async' property access in a function that does no
    「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层可以独立验证，完全不依赖 ASC 应用记录。
    （`Warning: Building for device with codesigning disabled` 也证明了 `--no-codesign` 在
    Flutter 3.44.2 上可用；失败时脚本会打 `::error::` 并把日志尾部 100 行贴出来。）
-2. **当前还剩一个编译错误**，位置 `ios/Runner/OsBackgroundDownloadManager.swift:129`：
-   `session?.allTasks` 写在同步函数 `cancel(taskId:)` 里，而新版 SDK 的 `URLSession.allTasks`
-   已经是 `async` 属性 → `'async' property access in a function that does not support concurrency`。
-   这是 iOS 业务代码问题（不在本仓库 CI 任务的改动范围内），修掉之后 `ios-build-check`
-   才会转绿，`ios-testflight` 也才可能产出 ipa。
+2. **三次运行把三个编译错误逐层剥出来，修完后转绿**：先是 `OsBackgroundDownloadManager` 不在
+   Xcode 编译范围 + `override` 无处可覆写，再是 `session?.allTasks` 在同步函数里访问 `async` 属性。
+   三条都在 iOS 侧修掉后，第三次运行 `6b37967bd76aa94f0a4e2171` 全绿，产物
+   `build/ios/iphoneos/Runner.app`（131.2MB，真机 arm64 架构、无签名）。
+   **这就是这条工作流的价值**：在 ASC 应用记录还没就绪的时候，它照样能回答
+   「代码这一层到底通不通」。
 
 ### 7.4 App Store Connect 应用记录建好后的验收步骤
 
