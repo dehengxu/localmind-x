@@ -162,15 +162,21 @@ Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次�
 
 1. 覆盖 `DEVELOPMENT_TEAM`（`XCODE_TEAM_ID` = `375GT6S3QN`）
 2. `flutter pub get`
-3. `keychain initialize` —— 初始化用于签名的 keychain
-4. `app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create`
+3. `Resolve bundle id` —— 解析生效的 Bundle ID（`BUNDLE_ID_OVERRIDE` > `BUNDLE_ID` > 默认值），
+   写进 `CM_ENV` 供后续步骤使用，见 7.5
+4. `keychain initialize` —— 初始化用于签名的 keychain
+5. `app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create`
    —— 从 Apple 取/建发布证书与 App Store 描述文件（首次会自动创建）
-5. `keychain add-certificates` —— 把证书与私钥装进 keychain
-6. `xcode-project use-profiles --export-options-plist ...` —— 写入工程签名设置，
+6. `keychain add-certificates` —— 把证书与私钥装进 keychain
+7. `xcode-project use-profiles --export-options-plist ...` —— 写入工程签名设置，
    并生成 export options plist 供 `flutter build ipa` 使用
-7. `flutter build ipa`（构建号取 Codemagic 自增的 `PROJECT_BUILD_NUMBER`，
+8. `flutter build ipa`（构建号取 Codemagic 自增的 `PROJECT_BUILD_NUMBER`，
    保证 TestFlight 要求的 CFBundleVersion 递增）
-8. 上传 App Store Connect → 自动提交到 TestFlight 的 `Internal Testers` 组
+9. 上传 App Store Connect → 自动提交到 TestFlight 的 `Internal Testers` 组
+
+> 上传这一步需要 **ASC 里已存在对应 bundle id 的应用记录**，否则报
+> `Unable to find Apple ID for Bundle ID '...' ... Either create this app in App Store Connect first`
+> （原文见 7.2）。
 
 ## 四、验证
 
@@ -298,9 +304,9 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
    缺的是 ASC 应用记录，**不要**改 bundle id 去绕。Account Holder 在网页端建完记录后，
    重跑一次 `ios-testflight` 即可（同一份 ipa 也能用 Transporter 手工上传）。
 
-### 7.3 `ios-build-check` 实测结果（两次）
+### 7.3 `ios-build-check` 实测结果（三次）
 
-两次都跑在分支 `ci/w1-build-check`、workflow `ios-build-check` 上。
+三次都跑在分支 `ci/w1-build-check`、workflow `ios-build-check` 上。
 
 | 构建 ID | 代码状态 | 结果 |
 | --- | --- | --- |
