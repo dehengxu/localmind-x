@@ -2,7 +2,7 @@ import Flutter
 import UIKit
 import os.log
 
-private let log = OSLog(subsystem: "top.headwindx.localmind", category: "OsBackgroundDownloads")
+private let log = OSLog(subsystem: "com.prodbits.apps.LocalLLMX", category: "OsBackgroundDownloads")
 
 /// Event payload reported back to Dart through the platform channel.
 struct OsDownloadEvent {
