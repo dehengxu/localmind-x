@@ -33,6 +33,8 @@ import 'features/servers/views/server_list_screen.dart';
 import 'features/tts/views/tts_model_manager_screen.dart';
 import 'features/saved_messages/views/saved_messages_screen.dart';
 import 'features/settings/views/settings_screen.dart';
+import 'features/settings/views/open_source_licenses_screen.dart';
+import 'features/settings/views/privacy_policy_screen.dart';
 import 'features/cloud_sync/views/cloud_sync_screen.dart';
 import 'features/local_api/views/local_api_screen.dart';
 import 'features/lm_studio_catalog/views/lm_studio_model_browser_screen.dart';
@@ -168,6 +170,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.cloudSync,
             pageBuilder: (context, state) => const MaterialPage(
               child: ShellBackScope(child: CloudSyncScreen()),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.openSourceLicenses,
+            pageBuilder: (context, state) => const MaterialPage(
+              child: ShellBackScope(child: OpenSourceLicensesScreen()),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.privacyPolicy,
+            pageBuilder: (context, state) => const MaterialPage(
+              child: ShellBackScope(child: PrivacyPolicyScreen()),
             ),
           ),
           GoRoute(

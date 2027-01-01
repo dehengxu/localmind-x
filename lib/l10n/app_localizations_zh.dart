@@ -3509,6 +3509,72 @@ class AppLocalizationsZh extends AppLocalizations {
   String tts_kokoro_desc(String size) {
     return 'Kokoro TTS —— 高质量中英双语神经语音（103 个音色）。\n需要下载 $size。';
   }
+
+  @override
+  String get open_source_licenses => '开源许可';
+
+  @override
+  String get open_source_licenses_intro =>
+      'LocalMind 建立在其他开源项目的工作之上。它们的版权声明与许可证随应用一同分发，列表如下。';
+
+  @override
+  String get open_source_license_repository => '代码仓库';
+
+  @override
+  String get open_source_license_license_text => '许可证全文';
+
+  @override
+  String get privacy_policy_page_intro =>
+      '这是 LocalMind 如何处理你数据的摘要。完整版政策会与 App Store 上架信息一起发布。';
+
+  @override
+  String get privacy_policy_storage_title => '数据全部留在本机';
+
+  @override
+  String get privacy_policy_storage_body =>
+      '你的对话、人格设定、设置、下载的模型与语音都只保存在这台设备上。本应用没有账号体系，也没有自建服务器，应用本身不会上传任何内容。';
+
+  @override
+  String get privacy_policy_providers_title => '第三方模型服务';
+
+  @override
+  String get privacy_policy_providers_body =>
+      '当你连接 Ollama、LM Studio、OpenRouter、Requesty、Ollama Cloud 或任何兼容 OpenAI 的服务时，你的提示词、附件与上传的文件会直接发送给该服务商，由它生成回复。云端服务商按其自身的隐私政策与条款处理这些数据。你填写的 API Key 只保存在本机，并且只会发给你所配置的那一家服务商。';
+
+  @override
+  String get privacy_policy_no_tracking_title => '没有分析、没有追踪';
+
+  @override
+  String get privacy_policy_no_tracking_body =>
+      'LocalMind 不含统计分析、广告或崩溃上报 SDK，也不会读取设备的广告标识符。应用开发者不会收集你的任何使用信息。';
+
+  @override
+  String get privacy_policy_permissions_title => '权限';
+
+  @override
+  String get privacy_policy_permissions_body =>
+      '麦克风、语音识别、相册、日历、定位与本地网络权限，只会在你用到对应功能时申请，并且都可以在 iOS「设置」里撤销。';
+
+  @override
+  String get privacy_policy_network_title => '网络访问';
+
+  @override
+  String get privacy_policy_network_body =>
+      '应用只与你配置的模型服务通信。明文 HTTP 仅在本地网络范围内放行，因此可以用 http:// 访问你自己局域网里的模型服务。';
+
+  @override
+  String get privacy_policy_children_title => '儿童';
+
+  @override
+  String get privacy_policy_children_body =>
+      'LocalMind 不面向 13 岁以下儿童，也不会有意收集他们的个人信息。';
+
+  @override
+  String get privacy_policy_hosted_title => '完整政策';
+
+  @override
+  String get privacy_policy_hosted_body =>
+      '用于 App Store Connect 元数据的隐私政策托管地址会与上架信息一起发布，该地址上线后会从本页链接过去。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -6695,4 +6761,70 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String tts_kokoro_desc(String size) {
     return 'Kokoro TTS —— 高品質中英雙語神經語音（103 個音色）。\n需要下載 $size。';
   }
+
+  @override
+  String get open_source_licenses => '開源許可';
+
+  @override
+  String get open_source_licenses_intro =>
+      'LocalMind 建立在其他開源專案的工作之上。它們的版權聲明與授權隨應用一同散布，清單如下。';
+
+  @override
+  String get open_source_license_repository => '程式碼倉庫';
+
+  @override
+  String get open_source_license_license_text => '授權全文';
+
+  @override
+  String get privacy_policy_page_intro =>
+      '這是 LocalMind 如何處理你資料的摘要。完整版政策會與 App Store 上架資訊一起發布。';
+
+  @override
+  String get privacy_policy_storage_title => '資料全部留在本機';
+
+  @override
+  String get privacy_policy_storage_body =>
+      '你的對話、人格設定、設定、下載的模型與語音都只保存在這台裝置上。本應用沒有帳號體系，也沒有自建伺服器，應用本身不會上傳任何內容。';
+
+  @override
+  String get privacy_policy_providers_title => '第三方模型服務';
+
+  @override
+  String get privacy_policy_providers_body =>
+      '當你連線 Ollama、LM Studio、OpenRouter、Requesty、Ollama Cloud 或任何相容 OpenAI 的服務時，你的提示詞、附件與上傳的檔案會直接傳送給該服務商，由它產生回覆。雲端服務商依其自身的隱私政策與條款處理這些資料。你填寫的 API Key 只保存在本機，並且只會傳送給你所設定的那一家服務商。';
+
+  @override
+  String get privacy_policy_no_tracking_title => '沒有分析、沒有追蹤';
+
+  @override
+  String get privacy_policy_no_tracking_body =>
+      'LocalMind 不含統計分析、廣告或崩潰回報 SDK，也不會讀取裝置的廣告識別碼。應用開發者不會收集你的任何使用資訊。';
+
+  @override
+  String get privacy_policy_permissions_title => '權限';
+
+  @override
+  String get privacy_policy_permissions_body =>
+      '麥克風、語音辨識、相簿、日曆、定位與本機網路權限，只會在你用到對應功能時申請，並且都可以在 iOS「設定」裡撤銷。';
+
+  @override
+  String get privacy_policy_network_title => '網路存取';
+
+  @override
+  String get privacy_policy_network_body =>
+      '應用只與你設定的模型服務通訊。明文 HTTP 僅在本機網路範圍內放行，因此可以用 http:// 存取你自己區域網路裡的模型服務。';
+
+  @override
+  String get privacy_policy_children_title => '兒童';
+
+  @override
+  String get privacy_policy_children_body =>
+      'LocalMind 不面向 13 歲以下兒童，也不會蓄意收集他們的個人資訊。';
+
+  @override
+  String get privacy_policy_hosted_title => '完整政策';
+
+  @override
+  String get privacy_policy_hosted_body =>
+      '用於 App Store Connect 中繼資料的隱私政策託管位址會與上架資訊一起發布，該位址上線後會從本頁連結過去。';
 }
