@@ -138,7 +138,7 @@ curl -s -H "Authorization: Bearer $ASC_TOKEN" \
 | 组名 | `内部测试` |
 | betaGroup id | `3b9ff429-e01f-4218-b741-043a9ad8424a` |
 | 公共链接 | `https://testflight.apple.com/join/NRg5rWbW`（上限 100 人） |
-| 组内构建 | `d6b692b5-adc1-4ad6-8244-302486279d23`（version 15，`processingState = VALID`） |
+| 组内构建 | `f7a40abb-194b-4ee3-a1ea-3be5c062a8c8`（version 17，`VALID`）、`d6b692b5-adc1-4ad6-8244-302486279d23`（version 15，`VALID`） |
 
 > **建组时不必手点「添加构建」**：Codemagic 的 App Manager 集成上传成功后，可以在
 > TestFlight 页面把该构建指派到组；或者用 App Store Connect 的内部 API 直接关联：
