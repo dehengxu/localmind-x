@@ -220,7 +220,50 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
    `AppDelegate.swift` 引用不到 `OsBackgroundDownloadManager` 这个类型。
    这是**代码/工程文件问题，与 ASC 无关**，也正是 `ios-build-check` 这条工作流能提前暴露的那类问题。
 
-### 7.3 App Store Connect 应用记录建好后的验收步骤
+### 7.3 `ios-build-check` 首次实测结果
+
+构建：`6b37918d0fdfac735f6f09c5`（分支 `ci/w1-build-check`，workflow `ios-build-check`）。
+
+| 步骤 | 结果 |
+| --- | --- |
+| Get Flutter packages | success |
+| Build iOS without code signing | **failed** —— 失败在 Xcode 编译阶段，不是签名阶段 |
+
+日志关键行：
+
+```
+构建命令：flutter build ios --release --no-codesign
+Warning: Building for device with codesigning disabled. You will have to manually codesign before deploying to device.
+...
+::error::iOS 编译失败，日志尾部如下：
+...
+Swift Compiler Error (Xcode): Method does not override any method from its superclass
+/Users/builder/clone/ios/Runner/AppDelegate.swift:40:18
+Swift Compiler Error (Xcode): Cannot find 'OsBackgroundDownloadManager' in scope
+/Users/builder/clone/ios/Runner/AppDelegate.swift:35:8
+Swift Compiler Error (Xcode): Cannot find 'OsBackgroundDownloadManager' in scope
+/Users/builder/clone/ios/Runner/AppDelegate.swift:46:8
+```
+
+两个结论：
+
+1. **这条工作流按预期工作**：它确实跑到了真正的编译阶段，且全程没有碰签名 —— 说明
+   「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层可以独立验证，完全不依赖 ASC 应用记录。
+   （`Warning: Building for device with codesigning disabled` 也证明了 `--no-codesign` 在
+   Flutter 3.44.2 上可用。）
+2. **但当前代码本身编译不过**，两个错误都在 `ios/Runner/AppDelegate.swift`：
+   - `OsBackgroundDownloadManager` 不在编译范围内：`ios/Runner/OsBackgroundDownloadManager.swift`
+     没有被加进 Xcode 工程（`ios/Runner.xcodeproj/project.pbxproj` 里搜不到这个文件 ——
+     既不在 `PBXFileReference`，也不在 Runner group 和 Sources 编译阶段），
+     所以这个类型对 Runner target 根本不存在；
+   - `override func application(_:handleEventsForBackgroundURLSession:completionHandler:)`：
+     Flutter 新版本的 `FlutterAppDelegate` 已不再声明这个方法（背景下载能力随 UISceneDelegate 迁移），
+     `override` 无处可覆写 —— 这条需对着 3.44.2 的 Flutter.framework 头文件再确认一次。
+
+   这两个都属于 iOS 工程 / 业务代码问题，**与 ASC 应用记录无关**，得在 iOS 侧修好之后
+   `ios-testflight` 才可能走通（先把 `OsBackgroundDownloadManager.swift` 加进工程，再处理 override）。
+
+### 7.4 App Store Connect 应用记录建好后的验收步骤
 
 前提：ASC 里已存在 bundle id = `com.prodbits.apps.LocalLLMX` 的应用记录（操作见 2.3）。
 
