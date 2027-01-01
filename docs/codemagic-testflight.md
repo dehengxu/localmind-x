@@ -7,6 +7,9 @@
 > Bundle ID `com.prodbits.apps.LocalLLMX`、Team ID `375GT6S3QN`（见 3.4）。
 > App ID `com.prodbits.apps.LocalLLMX` 已在 Apple Developer 后台注册，并已启用
 > Push Notifications capability。
+> **当前状态（2027-01-01 实测）**：ASC 应用记录与 app_store 描述文件已就绪
+> （构建里已取到 `IOS_APP_STORE LocalMind X ios_app_store 1798803281`），
+> 剩下的阻塞是 iOS 侧的 Swift 编译错误，见第七节。
 > 签名走 Codemagic 官方 **alternative code signing methods**：构建脚本里用
 > `app-store-connect fetch-signing-files --create` 从 Apple 侧取/建发布证书与 App Store
 > 描述文件，再用 `xcode-project use-profiles` 写入工程签名设置；**不需要**往 Codemagic
@@ -58,6 +61,10 @@
 
 > TestFlight 构建会挂在这条记录下；后续正式上架也复用它。名称、图标、截图等可以之后再补，
 > 但 **TestFlight 对外测试需要填完隐私政策等信息**；仅内部测试不强制。
+
+> **已就位（2027-01-01 实测）**：`ios-testflight` 构建已能取到 `com.prodbits.apps.LocalLLMX` 的
+> `IOS_APP_STORE` 描述文件（`LocalMind X ios_app_store 1798803281`），说明这条应用记录已存在，
+> 签名链路可用；当前构建失败的原因是 iOS 编译错误，不是签名（见第七节）。
 
 ### 2.4 创建内部测试组
 
@@ -205,6 +212,7 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
 | `6b378adab54557beaf60d7d5` | `No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"` |
 | `6b378bea0da2ce827fdef717` | `No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"` |
 | `6b378e21a348387bbac3abf1` | 已越过签名阶段，卡在 Swift 编译：`Cannot find 'OsBackgroundDownloadManager' in scope`（`ios/Runner/AppDelegate.swift:35`、`:46`） |
+| `6b3792aea348387bbac3ae1b` | 已越过签名阶段，仍卡在 Swift 编译：`'async' property access in a function that does not support concurrency`（`ios/Runner/OsBackgroundDownloadManager.swift:128`） |
 
 解释：
 
@@ -213,23 +221,37 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
    已存在的应用记录。ASC 里还没建这条记录 → 拿不到描述文件 → 报
    `No matching profiles found for bundle identifier "..." and distribution type "app_store"`。
    **这一步只能由账号的 Account Holder 在网页端建应用记录，CI 绕不过去**（见 2.3）。
-2. **最新一次已经越过签名**：日志里 `Fetch signing files`、`Add certificates to keychain`、
-   `Set up code signing settings` 三个步骤都是 success，卡在 `Build ipa` 的 Xcode 编译阶段。
-   真正的错误是 `ios/Runner/OsBackgroundDownloadManager.swift` **没有被加入 Xcode 工程的 Sources
-   编译阶段**（`ios/Runner.xcodeproj/project.pbxproj` 里查不到这个文件），所以
-   `AppDelegate.swift` 引用不到 `OsBackgroundDownloadManager` 这个类型。
-   这是**代码/工程文件问题，与 ASC 无关**，也正是 `ios-build-check` 这条工作流能提前暴露的那类问题。
+2. **签名阻塞已经解除**：最新一次 main 构建（`6b3792aea348387bbac3ae1b`）里
+   `Fetch signing files` 成功取到了 `IOS_APP_STORE LocalMind X ios_app_store 1798803281`
+   （bundle id = `com.prodbits.apps.LocalLLMX`，Team `375GT6S3QN`，证书 `Apple Distribution: Deheng Xu`），
+   `Set up code signing settings` 也成功写好了 `ExportOptions-CI.plist`。
+   也就是说 **ASC 应用记录与描述文件这条链路现在是通的**。
+3. **剩下的唯一拦路虎是编译错误**，与 ASC 无关：
+   - `ios/Runner/OsBackgroundDownloadManager.swift` 曾**没有被加入 Xcode 工程的 Sources 编译阶段**
+     （`ios/Runner.xcodeproj/project.pbxproj` 里查不到这个文件），所以 `AppDelegate.swift`
+     引用不到 `OsBackgroundDownloadManager` 这个类型；
+   - `override func application(_:handleEventsForBackgroundURLSession:completionHandler:)`：
+     Flutter 新版本的 `FlutterAppDelegate` 已不再声明这个方法，`override` 无处可覆写。
 
-### 7.3 `ios-build-check` 首次实测结果
+   前两条已在 main 上修掉（提交 `fix(ios): 把 OsBackgroundDownloadManager 加入 Xcode 编译并适配
+   Flutter 3.44 的 AppDelegate`），修完之后暴露出第三条：`OsBackgroundDownloadManager.swift:129`
+   的 `session?.allTasks` 在同步函数里访问 —— 新版 SDK 里 `URLSession.allTasks` 已是 `async` 属性，
+   报 `'async' property access in a function that does not support concurrency`。
 
-构建：`6b37918d0fdfac735f6f09c5`（分支 `ci/w1-build-check`，workflow `ios-build-check`）。
+   这类问题正是 `ios-build-check` 这条工作流能提前暴露的：不签名、不依赖 ASC 应用记录，
+   几分钟就能把「代码编不编得过」单独验出来。
 
-| 步骤 | 结果 |
-| --- | --- |
-| Get Flutter packages | success |
-| Build iOS without code signing | **failed** —— 失败在 Xcode 编译阶段，不是签名阶段 |
+### 7.3 `ios-build-check` 实测结果（两次）
 
-日志关键行：
+两次都跑在分支 `ci/w1-build-check`、workflow `ios-build-check` 上。
+
+| 构建 ID | 代码状态 | 结果 |
+| --- | --- | --- |
+| `6b37918d0fdfac735f6f09c5` | iOS 编译错误修复前 | **failed** —— 两个 Swift 编译错误 |
+| `6b3793ed0ebdf1dee9368280` | 合入 main 的 iOS 修复后 | **failed** —— 前两个错误消失，剩第三个 Swift 编译错误 |
+
+两次都是 `Get Flutter packages` → success，`Build iOS without code signing` → failed，
+**失败在 Xcode 编译阶段，不是签名阶段**。日志关键行：
 
 ```
 构建命令：flutter build ios --release --no-codesign
@@ -237,6 +259,11 @@ Warning: Building for device with codesigning disabled. You will have to manuall
 ...
 ::error::iOS 编译失败，日志尾部如下：
 ...
+```
+
+第一次（修复前）：
+
+```
 Swift Compiler Error (Xcode): Method does not override any method from its superclass
 /Users/builder/clone/ios/Runner/AppDelegate.swift:40:18
 Swift Compiler Error (Xcode): Cannot find 'OsBackgroundDownloadManager' in scope
@@ -245,23 +272,24 @@ Swift Compiler Error (Xcode): Cannot find 'OsBackgroundDownloadManager' in scope
 /Users/builder/clone/ios/Runner/AppDelegate.swift:46:8
 ```
 
-两个结论：
+第二次（合入 `fix(ios): 把 OsBackgroundDownloadManager 加入 Xcode 编译并适配 Flutter 3.44 的 AppDelegate` 之后）：
+
+```
+Swift Compiler Error (Xcode): 'async' property access in a function that does not support concurrency
+/Users/builder/clone/ios/Runner/OsBackgroundDownloadManager.swift:128:26
+```
+
+结论：
 
 1. **这条工作流按预期工作**：它确实跑到了真正的编译阶段，且全程没有碰签名 —— 说明
    「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层可以独立验证，完全不依赖 ASC 应用记录。
    （`Warning: Building for device with codesigning disabled` 也证明了 `--no-codesign` 在
-   Flutter 3.44.2 上可用。）
-2. **但当前代码本身编译不过**，两个错误都在 `ios/Runner/AppDelegate.swift`：
-   - `OsBackgroundDownloadManager` 不在编译范围内：`ios/Runner/OsBackgroundDownloadManager.swift`
-     没有被加进 Xcode 工程（`ios/Runner.xcodeproj/project.pbxproj` 里搜不到这个文件 ——
-     既不在 `PBXFileReference`，也不在 Runner group 和 Sources 编译阶段），
-     所以这个类型对 Runner target 根本不存在；
-   - `override func application(_:handleEventsForBackgroundURLSession:completionHandler:)`：
-     Flutter 新版本的 `FlutterAppDelegate` 已不再声明这个方法（背景下载能力随 UISceneDelegate 迁移），
-     `override` 无处可覆写 —— 这条需对着 3.44.2 的 Flutter.framework 头文件再确认一次。
-
-   这两个都属于 iOS 工程 / 业务代码问题，**与 ASC 应用记录无关**，得在 iOS 侧修好之后
-   `ios-testflight` 才可能走通（先把 `OsBackgroundDownloadManager.swift` 加进工程，再处理 override）。
+   Flutter 3.44.2 上可用；失败时脚本会打 `::error::` 并把日志尾部 100 行贴出来。）
+2. **当前还剩一个编译错误**，位置 `ios/Runner/OsBackgroundDownloadManager.swift:129`：
+   `session?.allTasks` 写在同步函数 `cancel(taskId:)` 里，而新版 SDK 的 `URLSession.allTasks`
+   已经是 `async` 属性 → `'async' property access in a function that does not support concurrency`。
+   这是 iOS 业务代码问题（不在本仓库 CI 任务的改动范围内），修掉之后 `ios-build-check`
+   才会转绿，`ios-testflight` 也才可能产出 ipa。
 
 ### 7.4 App Store Connect 应用记录建好后的验收步骤
 
