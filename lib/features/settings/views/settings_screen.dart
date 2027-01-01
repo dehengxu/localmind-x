@@ -418,6 +418,11 @@ class _SettingsViewsState extends ConsumerState<SettingsViews> {
           subtitle: l10n.open_source_desc,
         ),
         _SectionActionButton(
+          icon: HugeIcons.strokeRoundedFile01,
+          label: l10n.open_source_licenses,
+          onPressed: () => context.push(AppRoutes.openSourceLicenses),
+        ),
+        _SectionActionButton(
           icon: HugeIcons.strokeRoundedGithub,
           label: l10n.star_on_github,
           external: true,
@@ -465,7 +470,7 @@ class _SettingsViewsState extends ConsumerState<SettingsViews> {
                       onDevice,
                       data,
                       about,
-                      if (_search.text.isEmpty) _PrivacyPolicyLink(),
+                      if (_search.text.isEmpty) const _PrivacyPolicyLink(),
                     ],
                   ),
                 ),
@@ -2395,42 +2400,12 @@ class _DefaultSystemPromptSetting extends StatelessWidget {
   }
 }
 
+/// The privacy policy entry of the settings page. It opens the in-app policy
+/// so the user can read it without a network connection — App Review 5.1.1
+/// asks for a policy that is reachable from inside the app, and the hosted
+/// URL that goes into the App Store Connect metadata is linked from there.
 class _PrivacyPolicyLink extends StatelessWidget {
-  static final Uri _privacyUrl = Uri.parse(
-    'https://momin.pro/privacy-policy-localmind/',
-  );
-
-  Future<void> _openPrivacyPolicy(BuildContext context) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final l10n = AppLocalizations.of(context);
-    try {
-      final ok = await launchUrl(
-        _privacyUrl,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!ok && messenger != null) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              l10n?.failed_to_open_url(_privacyUrl.toString()) ??
-                  'Failed to open URL: $_privacyUrl',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (messenger != null) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              l10n?.failed_to_open_url(e.toString()) ??
-                  'Failed to open URL: $e',
-            ),
-          ),
-        );
-      }
-    }
-  }
+  const _PrivacyPolicyLink();
 
   @override
   Widget build(BuildContext context) {
@@ -2440,7 +2415,7 @@ class _PrivacyPolicyLink extends StatelessWidget {
 
     return Center(
       child: InkWell(
-        onTap: () => _openPrivacyPolicy(context),
+        onTap: () => context.push(AppRoutes.privacyPolicy),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -2462,7 +2437,7 @@ class _PrivacyPolicyLink extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               HugeIcon(
-                icon: HugeIcons.strokeRoundedShare01,
+                icon: HugeIcons.strokeRoundedArrowRight01,
                 size: 14,
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
               ),

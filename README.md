@@ -15,15 +15,9 @@ LocalMind is an open-source Android and iOS chat app for LLMs. Run GGUF and Lite
 ![LocalMind app screens](docs/cover.webp)
 
 <p align="center">
-  <a href="https://apps.apple.com/us/app/localmind-ollama-lm-studio/id6777025480">
-    <img src="docs/appstore_download_button.svg" width="200" alt="Download on the App Store" />
-  </a>
-  <a href="https://play.google.com/store/apps/details?id=pro.momin.localmind">
-    <img src="docs/playstore_download_button.webp" width="200" alt="Get it on Google Play" />
-  </a>
-  <a href="https://github.com/abdulmominsakib/localmind/releases">
-    <img src="docs/github_download_button.webp" width="200" alt="Download the APK from GitHub Releases" />
-  </a>
+  <em>⏳ 下载入口待上架后回填（App Store / Google Play）。本仓库 fork 自
+  <a href="https://github.com/abdulmominsakib/localmind">abdulmominsakib/localmind</a>，
+  上游商店页面与本项目无关，故不再放置下载按钮。</em>
 </p>
 
 ## Vision
