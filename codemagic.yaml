@@ -25,13 +25,13 @@ workflows:
       app_store_connect: App Manager
 
     environment:
-      flutter: 3.44.0
+      flutter: 3.44.2
       xcode: latest
       cocoapods: default
       # 自动签名：用「App Manager」这把 ASC key 自动建证书与描述文件
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: top.headwindx.localmind
+        bundle_identifier: com.prodbits.apps.LocalLLMX
       vars:
         XCODE_TEAM_ID: 375GT6S3QN
 
@@ -91,3 +91,4 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+        submit_to_app_store: false

@@ -2,8 +2,10 @@
 
 > 本仓库已带 `codemagic.yaml`（workflow：`ios-testflight`），本文是把它跑通需要做的
 > Apple 侧 + Codemagic 侧手动配置。**重要**：本仓库 fork 自 `abdulmominsakib/localmind`，
-> 原 Bundle ID `pro.momin.localmind` 和原 DEVELOPMENT_TEAM 均属原作者，本项目已改为
-> Bundle ID `top.headwindx.localmind`，Team ID 需换成你自己的（见 3.4）。
+> 原 Bundle ID `pro.momin.localmind` 和原 DEVELOPMENT_TEAM `TZX5LG7ZW5` 均属原作者，本项目已改为
+> Bundle ID `com.prodbits.apps.LocalLLMX`、Team ID `375GT6S3QN`（见 3.4）。
+> App ID `com.prodbits.apps.LocalLLMX` 已在 Apple Developer 后台注册，并已启用
+> Push Notifications capability。
 
 ## 一、前置条件
 
@@ -25,8 +27,11 @@
 
 - Type 选 **App IDs → App**
 - Description：`LocalMind X`
-- Bundle ID：**Explicit**，填 `top.headwindx.localmind`
+- Bundle ID：**Explicit**，填 `com.prodbits.apps.LocalLLMX`
 - Capabilities 勾选 **Push Notifications**（Info.plist 有 `aps-environment`，不勾首次签名导出会报错）
+
+> 本项目的 App ID `com.prodbits.apps.LocalLLMX` 已在 Apple Developer 后台注册好，并已启用
+> Push Notifications capability；所属 Team ID 为 `375GT6S3QN`。
 
 ### 2.2 生成 App Store Connect API Key
 
@@ -43,7 +48,7 @@
 
 - Name：**LocalMind X**（全球唯一；`LocalMind` 已被原作者占用）
 - Language：Simplified Chinese
-- Bundle ID：选 2.1 注册的 `top.headwindx.localmind`
+- Bundle ID：选 2.1 注册的 `com.prodbits.apps.LocalLLMX`
 - SKU：`localmind-x`
 
 > TestFlight 构建会挂在这条记录下；后续正式上架也复用它。名称、图标、截图等可以之后再补，
@@ -69,10 +74,11 @@
 右上角头像 → **Teams → Integrations → App Store Connect**（Developer Portal 部分）：
 
 - Issuer ID：2.2 的 Issuer ID
-- Key ID：2.2 的 Key ID
+- Key ID：2.2 的 Key ID（当前账号这把 key 的 Key ID 是 **`T68YDSF4ZT`**）
 - 上传 `.p8` 私钥文件
-- **Key 名称必须叫 `LocalMind ASC API Key`** —— 与 `codemagic.yaml` 里
-  `integrations.app_store_connect:` 的值一致，CI 靠这个名字引用。
+- **集成名称就是 `App Manager`** —— 这就是 Codemagic 账号里 App Store Connect 集成
+  的真实名称，与 `codemagic.yaml` 里 `integrations.app_store_connect:` 的值一致，
+  CI 靠这个名字引用。
 
 ### 3.3 选择 workflow（yaml 模式）
 
@@ -81,15 +87,16 @@
 
 ### 3.4 配置 Team ID 环境变量（关键）
 
-仓库里 Xcode 工程的 `DEVELOPMENT_TEAM` 还是原作者的 `TZX5LG7ZW5`，CI 会在构建前用
-环境变量覆盖它。应用设置 → **Environment variables** 添加：
+仓库 `ios/Runner.xcodeproj/project.pbxproj` 里的 3 处 `DEVELOPMENT_TEAM` 已改为
+`375GT6S3QN`，CI 仍会在构建前用环境变量覆盖它（双保险）。应用设置 →
+**Environment variables** 添加：
 
 | Key | Value | 备注 |
 | --- | --- | --- |
-| `XCODE_TEAM_ID` | 你的 10 位 Team ID | 在 [developer.apple.com/account](https://developer.apple.com/account) Membership details 页查看 |
+| `XCODE_TEAM_ID` | `375GT6S3QN` | 本项目 Apple Team ID（与 2MobileScreen 同一开发者账号），在 [developer.apple.com/account](https://developer.apple.com/account) Membership details 页查看 |
 
-> 建议同时把本地仓库 `ios/Runner.xcodeproj/project.pbxproj` 里的 3 处
-> `DEVELOPMENT_TEAM = TZX5LG7ZW5` 改成你的 Team ID，本地 Xcode 构建才正常。
+> 换用别的开发者账号时，把 pbxproj 的 3 处 `DEVELOPMENT_TEAM = 375GT6S3QN` 与这里的
+> `XCODE_TEAM_ID` 一起改掉，本地 Xcode 构建与 CI 签名才会一致。
 
 ### 3.5 启动第一次构建
 
@@ -118,9 +125,9 @@ Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次�
 
 | 现象 | 处理 |
 | --- | --- |
-| `No profiles for 'top.headwindx.localmind' were found` | App ID 未注册或没勾 Push Notifications → 重做 2.1 |
+| `No profiles for 'com.prodbits.apps.LocalLLMX' were found` | App ID 未注册或没勾 Push Notifications → 重做 2.1 |
 | API key 相关 401/403 | `.p8`/Key ID/Issuer ID 不匹配，或 API Key 角色不是 App Manager → 重做 2.2 |
 | 签名阶段报 team 不符 | Codemagic 环境变量 `XCODE_TEAM_ID` 没配或填错 → 检查 3.4 |
 | 上传后 App Store Connect 看不到 | 记录的 Bundle ID 与构建包不一致 → 核对 2.1 与仓库 pbxproj |
-| `flutter: 3.44.0` 在 Codemagic 找不到 | Codemagic 会按需安装；若报版本不存在，把 yaml 里 `flutter:` 改成其控制台列出的最近版本 |
+| `flutter: 3.44.2` 在 Codemagic 找不到 | Codemagic 会按需安装；若报版本不存在，把 yaml 里 `flutter:` 改成其控制台列出的最近版本 |
 | 本地 `flutter build ipa` 报签名错 | 本地没覆盖 DEVELOPMENT_TEAM → 手动改 pbxproj 的 3 处 Team ID |

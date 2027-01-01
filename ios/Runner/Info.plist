@@ -37,7 +37,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>pro.momin.localmind</string>
+			<string>com.prodbits.apps.LocalLLMX</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>localmind</string>
