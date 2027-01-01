@@ -107,8 +107,16 @@ No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" a
 
 ### 3.3 选择 workflow（yaml 模式）
 
-添加应用时或应用设置里：勾选 **List user workflows / based on codemagic.yaml** → 选中 `ios-testflight`。
-构建触发已配置为「push 到 main」，也可随时在应用页手动 **Start build**。
+添加应用时或应用设置里：勾选 **List user workflows / based on codemagic.yaml** → 选中
+`ios-testflight` 与 `ios-build-check`。
+构建触发已配置为「`ios-testflight` 跟着 main 的 push、`ios-build-check` 跟着 `ci/**` 分支的 push」，
+两条都可随时在应用页手动 **Start build**（选 workflow + 分支）。
+
+> **`ci/**` 分支要能被 push 触发，还需控制台侧配合**：应用设置里的 **watched branches / 分支过滤**
+> 必须包含要触发的那个 `ci/...` 分支（或 `ci/**`）。
+> 只改 `codemagic.yaml` 的 `triggering.branch_patterns` 不够 —— `codemagic.yaml` 管的是「哪些分支配哪个 workflow」，
+> 控制台的分支过滤管的是「哪些分支允许触发构建」。没配到时，push 过去不会自动起构建，
+> 但可以在应用页手动 **Start build**（或走 Builds API）跑同一条工作流。
 
 ### 3.4 配置 Team ID 环境变量（关键）
 
@@ -202,6 +210,9 @@ Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次�
 
 `ios-build-check` **刻意不挂 main**：main 的 push 交给 `ios-testflight`，避免每次提交都跑两条
 iOS 构建、白白多花一份 `mac_mini_m2` 的构建分钟数。
+
+> 想让 `ci/**` 的 push 真的自动起构建，记得在 Codemagic 控制台把对应分支加进应用的
+> **watched branches**（见 3.3 的说明）；否则就用应用页的 **Start build** 手动跑。
 
 ### 7.2 最近几次 `ios-testflight` 失败的真实原因
 
