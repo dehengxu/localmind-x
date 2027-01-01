@@ -2,17 +2,18 @@
 #
 # 部署步骤见 docs/codemagic-testflight.md
 #
-# Codemagic 控制台配置（Personal Account / Deheng Xu）：
-#   1. Integrations → Developer Portal 已接入 App Store Connect API Key「App Manager」
-#      （Key ID T68YDSF4ZT），本文件 integrations.app_store_connect 直接复用它
-#   2. Apple Team ID = 375GT6S3QN（与 2MobileScreen 同一开发者账号），写在 environment.vars
+# 签名方式：Codemagic 官方 alternative code signing
+#   1) app-store-connect fetch-signing-files --create  从 Apple 取/建发布证书与 App Store 描述文件
+#   2) xcode-project use-profiles                      写入工程签名设置，并生成 export options plist
+#   凭据来源：Codemagic 团队变量组 app_store（含 APP_STORE_CONNECT_* 凭据）
+#   注意：不再使用 environment.ios_signing —— 那条路要求先在控制台上传签名文件，
+#         否则构建会在初始化阶段报 "No matching profiles found"。
 workflows:
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 90
 
-    # push 到 main 自动触发构建；也可在控制台手动 Start build
     triggering:
       events:
         - push
@@ -28,15 +29,15 @@ workflows:
       flutter: 3.44.2
       xcode: latest
       cocoapods: default
-      # 自动签名：用「App Manager」这把 ASC key 自动建证书与描述文件
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.prodbits.apps.LocalLLMX
+      # 团队变量组，内含 App Store Connect 凭据（APP_STORE_CONNECT_*）
+      groups:
+        - app_store
       vars:
         XCODE_TEAM_ID: 375GT6S3QN
+        BUNDLE_ID: com.prodbits.apps.LocalLLMX
 
     scripts:
-      # 仓库里的 DEVELOPMENT_TEAM 是原作者的团队 ID，CI 里用 XCODE_TEAM_ID 覆盖
+      # 仓库里的 DEVELOPMENT_TEAM 已被改成 375GT6S3QN，这里再做一次覆盖兜底
       - name: Override Xcode development team
         script: |
           set -e
@@ -53,29 +54,20 @@ workflows:
       - name: Get Flutter packages
         script: flutter pub get
 
-      - name: Update profiles
-        script: xcode-project use-profiles
+      - name: Set up keychain for code signing
+        script: keychain initialize
 
-      # 导出选项：app-store + 自动签名；不写 destination，交给 codemagic publishing 阶段上传
-      - name: Write export options
-        script: |
-          cat > $CM_BUILD_DIR/ios/ExportOptions-CI.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>375GT6S3QN</string>
-            <key>stripSwiftSymbols</key><true/>
-            <key>uploadSymbols</key><true/>
-          </dict>
-          </plist>
-          PLIST
+      - name: Fetch signing files
+        script: app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
 
-      # build 号用 Codemagic 每次构建自增的 PROJECT_BUILD_NUMBER，
-      # TestFlight 要求每次上传的 CFBundleVersion 递增
-      - name: Build IPA
+      - name: Add certificates to keychain
+        script: keychain add-certificates
+
+      # 写入工程的签名设置，并生成 export options plist 给 flutter build ipa 用
+      - name: Set up code signing settings
+        script: xcode-project use-profiles --export-options-plist "$CM_BUILD_DIR/ios/ExportOptions-CI.plist"
+
+      - name: Build ipa
         script: |
           set -e
           flutter build ipa \

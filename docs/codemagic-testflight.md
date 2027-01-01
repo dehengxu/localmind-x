@@ -6,6 +6,10 @@
 > Bundle ID `com.prodbits.apps.LocalLLMX`、Team ID `375GT6S3QN`（见 3.4）。
 > App ID `com.prodbits.apps.LocalLLMX` 已在 Apple Developer 后台注册，并已启用
 > Push Notifications capability。
+> 签名走 Codemagic 官方 **alternative code signing methods**：构建脚本里用
+> `app-store-connect fetch-signing-files --create` 从 Apple 侧取/建发布证书与 App Store
+> 描述文件，再用 `xcode-project use-profiles` 写入工程签名设置；**不需要**往 Codemagic
+> 控制台的 Code signing identities 里手动上传证书/描述文件（详见 3.5 / 3.6）。
 
 ## 一、前置条件
 
@@ -64,6 +68,17 @@
 
 ## 三、Codemagic 配置
 
+本项目的签名走 Codemagic 官方文档里的 **alternative code signing methods**，**不再使用**
+`environment.ios_signing`。原因：`ios_signing` 是按 `distribution_type` +
+`bundle_identifier` 去 Codemagic 控制台的 **Code signing identities**（手动上传的证书/描述文件）
+里取文件，取不到会在构建初始化阶段直接失败：
+
+```
+No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"
+```
+
+改成在构建脚本里用 CLI 直接从 Apple 侧取/建证书与描述文件，见 3.5 / 3.6。
+
 ### 3.1 注册并连接仓库
 
 1. 打开 [codemagic.io](https://codemagic.io) → **Sign up with GitHub**（用 dehengxu 账号授权，省去配 SSH key）。
@@ -79,6 +94,8 @@
 - **集成名称就是 `App Manager`** —— 这就是 Codemagic 账号里 App Store Connect 集成
   的真实名称，与 `codemagic.yaml` 里 `integrations.app_store_connect:` 的值一致，
   CI 靠这个名字引用。
+- ASC Key 自身的**名称只是显示名**（`codemagic-ci` 或别的都行），CI 不依赖它；
+  真正必须对上的是**集成名称 `App Manager`** 和 Key ID `T68YDSF4ZT`。
 
 ### 3.3 选择 workflow（yaml 模式）
 
@@ -98,14 +115,37 @@
 > 换用别的开发者账号时，把 pbxproj 的 3 处 `DEVELOPMENT_TEAM = 375GT6S3QN` 与这里的
 > `XCODE_TEAM_ID` 一起改掉，本地 Xcode 构建与 CI 签名才会一致。
 
-### 3.5 启动第一次构建
+### 3.5 配置变量组 `app_store`（签名凭据）
+
+`codemagic.yaml` 里 `environment.groups: [app_store]` 引用的是 Codemagic 账号下的
+**团队变量组** `app_store`，里面放 App Store Connect 的凭据环境变量：
+
+| Key | 说明 |
+| --- | --- |
+| `APP_STORE_CONNECT_KEY_ID` | ASC API Key ID（当前账号是 `T68YDSF4ZT`） |
+| `APP_STORE_CONNECT_ISSUER_ID` | ASC Issuer ID |
+| `APP_STORE_CONNECT_API_KEY` | `.p8` 私钥内容（整段 PEM） |
+| `CERTIFICATE_PRIVATE_KEY` | 发布证书的 RSA 私钥（PEM，`-----BEGIN RSA PRIVATE KEY-----` 开头）；缺它时 `keychain add-certificates` 会报「找不到证书私钥」，需要补一个 |
+
+> 这组变量既被 `app-store-connect fetch-signing-files --create` 用来去 Apple 侧
+> 取/建发布证书与 App Store 描述文件（App ID `com.prodbits.apps.LocalLLMX`），
+> 也提供 `keychain add-certificates` 装进 keychain 所需的私钥。
+
+### 3.6 启动第一次构建
 
 Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次执行：
 
-1. 覆盖 DEVELOPMENT_TEAM → 2. `flutter packages pub get` → 3. `flutter build ipa`
-   （构建号取 Codemagic 自增的 `PROJECT_BUILD_NUMBER`，保证 TestFlight 要求的 CFBundleVersion 递增）
-2. `xcode-project use-profiles` 自动签名：首次构建会自动创建 distribution 证书 + 描述文件
-3. 上传 App Store Connect → 自动提交到 TestFlight 的 `Internal Testers` 组
+1. 覆盖 `DEVELOPMENT_TEAM`（`XCODE_TEAM_ID` = `375GT6S3QN`）
+2. `flutter pub get`
+3. `keychain initialize` —— 初始化用于签名的 keychain
+4. `app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create`
+   —— 从 Apple 取/建发布证书与 App Store 描述文件（首次会自动创建）
+5. `keychain add-certificates` —— 把证书与私钥装进 keychain
+6. `xcode-project use-profiles --export-options-plist ...` —— 写入工程签名设置，
+   并生成 export options plist 供 `flutter build ipa` 使用
+7. `flutter build ipa`（构建号取 Codemagic 自增的 `PROJECT_BUILD_NUMBER`，
+   保证 TestFlight 要求的 CFBundleVersion 递增）
+8. 上传 App Store Connect → 自动提交到 TestFlight 的 `Internal Testers` 组
 
 ## 四、验证
 
@@ -126,6 +166,8 @@ Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次�
 | 现象 | 处理 |
 | --- | --- |
 | `No profiles for 'com.prodbits.apps.LocalLLMX' were found` | App ID 未注册或没勾 Push Notifications → 重做 2.1 |
+| 构建初始化阶段报 `No matching profiles found for bundle identifier "..." and distribution type "app_store"` | 用了 `environment.ios_signing`，但控制台 Code signing identities 里没有该 bundle id 的描述文件 → 本项目已改用 CLI 自动签名，见 3.5 / 3.6 |
+| `keychain add-certificates` 报找不到证书私钥 | 变量组 `app_store` 里缺 `CERTIFICATE_PRIVATE_KEY` → 补一个 RSA 私钥（PEM，`-----BEGIN RSA PRIVATE KEY-----` 开头） |
 | API key 相关 401/403 | `.p8`/Key ID/Issuer ID 不匹配，或 API Key 角色不是 App Manager → 重做 2.2 |
 | 签名阶段报 team 不符 | Codemagic 环境变量 `XCODE_TEAM_ID` 没配或填错 → 检查 3.4 |
 | 上传后 App Store Connect 看不到 | 记录的 Bundle ID 与构建包不一致 → 核对 2.1 与仓库 pbxproj |
