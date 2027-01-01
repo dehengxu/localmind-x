@@ -50,14 +50,14 @@
 | 4.7.1 | 举报与屏蔽 | ➖ | App 无 UGC、无用户账号、无社交功能；`lib/core/services/review_prompt_service.dart` 里的 `in_app_review` 只是系统评分弹窗，不是内容举报 | 若以后加账号/分享功能，需补举报入口与屏蔽能力 |
 | 4.7.5 | 年龄分级 | ❓ | 仓库内无法核实（App Store Connect 年龄分级问卷不在代码里）；应用内已声明不面向 13 岁以下儿童：`privacy_policy_children_body` | 仓库外：填问卷。本 App 不含 UGC、无广告、无购币，预期可评「4+」，但问卷要如实勾选 |
 | 4.2.3 | App 体积 / 蜂窝网络下载披露 | ❓ | 模型不是随包分发，而是用户在「本地模型」里按需从 HuggingFace 下载（`lib/features/on_device/`），因此 4.2.3 的「随 App 下载内容」不适用；但**安装包本身**含 llama.cpp XCFramework、sherpa-onnx、MLX 等原生库，实际体积需实测 | 仓库外：真机构建一次量一下 `Runner.app` 体积；体积偏大时在审核备注里说明「模型按需下载、不内置」 |
-| 4.3 | 重复应用 | ⚠️ | 本仓库是上游 LocalMind 的 fork：`LICENSE:3`（`Copyright (c) 2026 Abdul Momin Sakib`）保留，归属页 `open_source_licenses_screen.dart` 列出上游 | 仓库外：审核备注里主动说明 fork 关系、MIT 许可与归属页位置；App Store Connect 的名称**不要**用 "LocalMind"（上游已占用），用 "LocalMind X" |
+| 4.3 | 重复应用 | ⚠️ | 本仓库是上游 LocalMind 的 fork：`LICENSE:3`（`Copyright (c) 2026 Abdul Momin Sakib`）保留，归属页 `open_source_licenses_screen.dart` 列出上游 | 仓库外：审核备注里主动说明 fork 关系、MIT 许可与归属页位置；App Store Connect 的**展示名不要**用 "LocalMind"（上游已占用） |
 
 ### 1.3 商业与设计（Guideline 2、3）
 
 | 条款 | 要求 | 状态 | 证据 | 待办动作 |
 | --- | --- | --- | --- | --- |
 | 2.3.1 | 审核备注 | ❌ | 仓库内没有审核备注文档 | 仓库外：写审核备注，覆盖：① 无需 demo 账号；② 端侧推理怎么跑（下模型 → 加载 → 聊天）；③ 云端服务商需要用户自备 API Key；④ 为什么要本地网络权限；⑤ fork 与上游的关系 |
-| 2.3.7 | App 名称 / 副标题 | ❌ | 仓库内无元数据 | 仓库外：名称用 "LocalMind X"（`LocalMind` 已被上游占用，见 `docs/codemagic-testflight.md`） |
+| 2.3.7 | App 名称 / 副标题 | ⚠️ | ASC 里已建的应用记录（app id `6855117154`）当前 name = `LocalMind X`、locale = `zh-Hans`、category = `UTILITIES`、copyright = `2027 Prodbits`、subtitle = `本地大模型 · 离线 AI 助手` | 仓库外：**展示名需要换**——"LocalMind" 已被上游占用。已完成命名检索（10 个候选 + App Store/USPTO/域名三重检索），Top3 = **Xobu 晓步 / Ruvek 睿维 / Runvi 润维**；推荐先用 `Xobu 晓步`（USPTO 存活商标 0、App Store 三区 0 精确同名、`.app`/`.ai` 均未注册）。**展示名可改，bundle id `com.prodbits.apps.LocalLLMX` 与 sku `20270101-LocalMindX` 不可改**——换名只改 ASC 的 name |
 | 2.5.1 / 2.5.2 | 不得下载 / 执行代码 | ⚠️ | App 会让用户下载 GGUF / ONNX 模型并用**随包的**推理器（llama.cpp、sherpa-onnx）执行。模型是数据不是代码，但审核可能追问 | 仓库外：审核备注明写「下载的是模型权重数据，由 App 内置的固定推理引擎解析，不下载也不执行任何脚本 / 可执行文件」 |
 | 2.5.4 / 2.5.14 | 后台服务与后台模式 | ⚠️ | `ios/Runner/Info.plist:87-91` 声明了 `UIBackgroundModes: [fetch, audio]`；仓库内**没有任何后台 fetch 代码**，`audio` 是 TTS 播放所需 | 删掉 `fetch`（只保留 `audio`），避免「声明了却不用」被追问 |
 | 3.1.1 / 3.2.2 | 应用内购买 | ➖ | App 不售卖数字内容，无内购代码 | — |
