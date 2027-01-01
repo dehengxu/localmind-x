@@ -18,11 +18,12 @@ workflows:
   # ---------------------------------------------------------------------------
   # ios-build-check：只编译，不签名，不上传。
   #
-  # 为什么要有这条：App Store Connect 里还没建 bundle id = com.prodbits.apps.LocalLLMX
-  # 的应用记录时，Apple 无法为该 bundle id 生成 app_store 描述文件，
-  # ios-testflight 必然卡在签名阶段 —— 这时候「代码本身编不编得过」这件事根本没被验证过，
-  # 签名错误会把编译错误一起盖住。这条工作流把签名整段摘掉，
-  # 先证明「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层是通的。
+  # 为什么要有这条：当 App Store Connect 里还没有某个 bundle id 的应用记录时，
+  # Apple 无法为它生成 app_store 描述文件，ios-testflight 会卡在签名阶段 ——
+  # 这时候「代码本身编不编得过」这件事根本没被验证过，签名错误会把编译错误一起盖住。
+  # 这条工作流把签名整段摘掉，先证明「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层是通的。
+  # （当前 bundle id = com.prodbits.apps.LocalLLMX 的应用记录已建好，app id 6855117154，
+  #   但换 bundle id 时这条工作流依然能第一时间暴露编译问题。）
   #
   # 触发：push 到 ci/** 分支；也可以在 Codemagic 控制台手动 Start build
   #       （应用设置的 workflow 来源选 codemagic.yaml，即可选到本工作流，能对任意分支手动跑）。

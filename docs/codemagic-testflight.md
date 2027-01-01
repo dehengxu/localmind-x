@@ -127,10 +127,26 @@ curl -s -H "Authorization: Bearer $ASC_TOKEN" \
 ### 2.4 创建内部测试组
 
 [App Store Connect → Users and Access → Users](https://appstoreconnect.apple.com/access/users) 里把要测试的 Apple ID 加为 App Manager / Developer；
-然后 [TestFlight → LocalMind X](https://appstoreconnect.apple.com/testflight) → 「+」添加 **Internal Testing** 分组，命名为 **`Internal Testers`**
-（必须与 `codemagic.yaml` 中 `beta_groups` 的名字一致），把已添加的用户加入该组。
+然后 [TestFlight → LocalMind X](https://appstoreconnect.apple.com/testflight) → 「+」添加 **Internal Testing** 分组。
 
 > 内部测试组构建**无需 Beta App Review**，上传处理完即可安装；外部测试组才需要审核。
+
+**当前已建好的组（2027-01-01）**：
+
+| 项 | 值 |
+| --- | --- |
+| 组名 | `内部测试` |
+| betaGroup id | `3b9ff429-e01f-4218-b741-043a9ad8424a` |
+| 公共链接 | `https://testflight.apple.com/join/NRg5rWbW`（上限 100 人） |
+| 组内构建 | `d6b692b5-adc1-4ad6-8244-302486279d23`（version 15，`processingState = VALID`） |
+
+> **建组时不必手点「添加构建」**：Codemagic 的 App Manager 集成上传成功后，可以在
+> TestFlight 页面把该构建指派到组；或者用 App Store Connect 的内部 API 直接关联：
+> `POST /iris/v1/betaGroups/{gid}/relationships/builds`，
+> body 必须是**数组** `{"data":[{"type":"builds","id":"{buildId}"}]}`，成功返回 **204**（无响应体）。
+> 开公共链接：`PATCH /iris/v1/betaGroups/{gid}`，
+> body `{"data":{"type":"betaGroups","id":"{gid}","attributes":{"publicLinkEnabled":true,"publicLinkLimit":100}}}`。
+> 注意 `hasAccessToAllBuilds` 不能出现在 PATCH 里（会 409）。
 
 ## 三、Codemagic 配置
 
@@ -322,9 +338,11 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录，�
 
 1. **前两次是签名阶段的硬阻塞**。`app-store-connect fetch-signing-files --create` 要为
    `com.prodbits.apps.LocalLLMX` 生成 app_store 描述文件，而描述文件依赖 App Store Connect 里
-   已存在的应用记录。ASC 里还没建这条记录 → 拿不到描述文件 → 报
+   已存在的应用记录。当时 ASC 里还没有这条记录 → 拿不到描述文件 → 报
    `No matching profiles found for bundle identifier "..." and distribution type "app_store"`。
    **这一步只能由账号的 Account Holder 在网页端建应用记录，CI 绕不过去**（见 2.3）。
+   现状：该应用记录已建好（app id `6855117154`，sku `20270101-LocalMindX`，locale `zh-Hans`），
+   最后一次构建 `6b37af0e3663b079435c05be` 已跑通。
 2. **签名/导出链路现在是通的**（但这不代表应用记录存在）：main 构建
    `6b3792aea348387bbac3ae1b` 与 `6b379c3040b7659d78a631b0` 里
    `Fetch signing files` 成功取到了 `IOS_APP_STORE LocalMind X ios_app_store 1798803281`
