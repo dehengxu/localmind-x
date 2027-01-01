@@ -2,6 +2,12 @@
 #
 # 部署步骤见 docs/codemagic-testflight.md
 #
+# 本文件里有两条互相独立的工作流：
+#   1) ios-build-check —— 只验证「代码 + 依赖 + Flutter 3.44.2 + Xcode」能不能编译通过，
+#      不签名、不上传，**不需要 App Store Connect 应用记录**。
+#   2) ios-testflight —— 走完整签名链路并上传 TestFlight，**需要 App Store Connect 应用记录**
+#      （Apple 只能为 ASC 里已存在的应用记录生成 app_store 描述文件）。
+#
 # 签名方式：Codemagic 官方 alternative code signing
 #   1) app-store-connect fetch-signing-files --create  从 Apple 取/建发布证书与 App Store 描述文件
 #   2) xcode-project use-profiles                      写入工程签名设置，并生成 export options plist
@@ -9,6 +15,70 @@
 #   注意：不再使用 environment.ios_signing —— 那条路要求先在控制台上传签名文件，
 #         否则构建会在初始化阶段报 "No matching profiles found"。
 workflows:
+  # ---------------------------------------------------------------------------
+  # ios-build-check：只编译，不签名，不上传。
+  #
+  # 为什么要有这条：App Store Connect 里还没建 bundle id = com.prodbits.apps.LocalLLMX
+  # 的应用记录时，Apple 无法为该 bundle id 生成 app_store 描述文件，
+  # ios-testflight 必然卡在签名阶段 —— 这时候「代码本身编不编得过」这件事根本没被验证过，
+  # 签名错误会把编译错误一起盖住。这条工作流把签名整段摘掉，
+  # 先证明「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层是通的。
+  #
+  # 触发：push 到 ci/** 分支；也可以在 Codemagic 控制台手动 Start build
+  #       （应用设置的 workflow 来源选 codemagic.yaml，即可选到本工作流，能对任意分支手动跑）。
+  # 刻意不挂 main：main 的 push 交给 ios-testflight，避免每次提交都跑两条 iOS 构建，
+  #               白白多花一份 mac_mini_m2 的构建分钟数。
+  ios-build-check:
+    name: iOS Build Check
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: ci/**
+          include: true
+          source: true
+
+    environment:
+      flutter: 3.44.2
+      xcode: latest
+      cocoapods: default
+      # 不引用 app_store 变量组，也不挂 app_store_connect 集成：
+      # 这条工作流完全不需要 ASC 凭据，更不需要 ASC 应用记录。
+
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+
+      # --no-codesign：按真机架构（arm64）编译，只跳过签名，
+      # 所以不需要 App Store Connect 应用记录，也不需要描述文件。
+      # Flutter 3.44.2 仍然带这个 flag；万一哪天某个版本把它去掉，
+      # 下面会自动退化成 --simulator 编译（同样不需要签名，只是产物是模拟器架构，校验力度略弱）。
+      - name: Build iOS without code signing
+        script: |
+          set -e
+          set -o pipefail
+          BUILD_LOG=/tmp/ios_build_check.log
+          if flutter build ios --help | grep -q -- '--\[no-\]codesign'; then
+            BUILD_CMD="flutter build ios --release --no-codesign"
+          else
+            BUILD_CMD="flutter build ios --simulator --release"
+          fi
+          echo "构建命令：$BUILD_CMD"
+          if ! $BUILD_CMD 2>&1 | tee "$BUILD_LOG"; then
+            echo "::error::iOS 编译失败，日志尾部如下："
+            tail -n 100 "$BUILD_LOG"
+            exit 1
+          fi
+
+    artifacts:
+      - $CM_BUILD_DIR/build/ios/iphoneos/Runner.app
+      - $CM_BUILD_DIR/build/ios/iphonesimulator/Runner.app
+      - /tmp/xcodebuild_logs/*.log
+      - /tmp/ios_build_check.log
+
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2
@@ -34,6 +104,12 @@ workflows:
         - app_store
       vars:
         XCODE_TEAM_ID: 375GT6S3QN
+        # Bundle ID 默认值。真正生效的值由下面的「Resolve bundle id」步骤算出，优先级：
+        #   1) 变量组 app_store 里的 BUNDLE_ID_OVERRIDE —— 最高优先级，专门用来覆盖；
+        #   2) 变量组 app_store 里的同名变量 BUNDLE_ID —— 组变量优先于这里 yaml 里的默认值；
+        #   3) 这里写的默认值 com.prodbits.apps.LocalLLMX。
+        # 为什么要留一个覆盖入口：ASC 上的应用记录可能不是这个 bundle id，
+        # 换 bundle id 不该靠改仓库（会逼所有人跟着改），而该靠变量组。
         BUNDLE_ID: com.prodbits.apps.LocalLLMX
 
     scripts:
@@ -53,6 +129,29 @@ workflows:
 
       - name: Get Flutter packages
         script: flutter pub get
+
+      # 解析真正生效的 Bundle ID，结果写进 CM_ENV，后面的签名步骤照旧用 $BUNDLE_ID。
+      # 覆盖方式（在 Codemagic 变量组 app_store 里加变量，二选一）：
+      #   BUNDLE_ID_OVERRIDE —— 显式覆盖，最高优先级；
+      #   BUNDLE_ID          —— 同名覆盖，组变量优先于 codemagic.yaml 里的 vars 默认值。
+      - name: Resolve bundle id
+        script: |
+          set -e
+          DEFAULT_BUNDLE_ID=com.prodbits.apps.LocalLLMX
+          if [ -n "${BUNDLE_ID_OVERRIDE:-}" ]; then
+            RESOLVED_BUNDLE_ID="$BUNDLE_ID_OVERRIDE"
+          elif [ -n "${BUNDLE_ID:-}" ]; then
+            RESOLVED_BUNDLE_ID="$BUNDLE_ID"
+          else
+            RESOLVED_BUNDLE_ID="$DEFAULT_BUNDLE_ID"
+          fi
+          echo "生效的 Bundle ID：$RESOLVED_BUNDLE_ID"
+          if [ -n "${CM_ENV:-}" ]; then
+            # CM_ENV 里的值会覆盖构建环境里同名变量，后续步骤拿到的就是覆盖后的值
+            echo "BUNDLE_ID=$RESOLVED_BUNDLE_ID" >> "$CM_ENV"
+          else
+            echo "::warning::CM_ENV 未设置，BUNDLE_ID 覆盖不会传递到后续步骤"
+          fi
 
       - name: Set up keychain for code signing
         script: keychain initialize

@@ -1,6 +1,7 @@
 # LocalMind X → Codemagic CI + TestFlight 部署指引
 
-> 本仓库已带 `codemagic.yaml`（workflow：`ios-testflight`），本文是把它跑通需要做的
+> 本仓库已带 `codemagic.yaml`（workflow：`ios-testflight` 签名上传 + `ios-build-check` 只编译验证），
+> 本文是把它跑通需要做的
 > Apple 侧 + Codemagic 侧手动配置。**重要**：本仓库 fork 自 `abdulmominsakib/localmind`，
 > 原 Bundle ID `pro.momin.localmind` 和原 DEVELOPMENT_TEAM `TZX5LG7ZW5` 均属原作者，本项目已改为
 > Bundle ID `com.prodbits.apps.LocalLLMX`、Team ID `375GT6S3QN`（见 3.4）。
@@ -173,3 +174,66 @@ Start build → 选 `main` 分支 + `ios-testflight` workflow。流水线依次�
 | 上传后 App Store Connect 看不到 | 记录的 Bundle ID 与构建包不一致 → 核对 2.1 与仓库 pbxproj |
 | `flutter: 3.44.2` 在 Codemagic 找不到 | Codemagic 会按需安装；若报版本不存在，把 yaml 里 `flutter:` 改成其控制台列出的最近版本 |
 | 本地 `flutter build ipa` 报签名错 | 本地没覆盖 DEVELOPMENT_TEAM → 手动改 pbxproj 的 3 处 Team ID |
+
+## 七、两条工作流分工与当前构建结论
+
+### 7.1 分工：把「能不能编译」和「能不能签名上传」拆开
+
+| 工作流 | 验证什么 | 需要 ASC 应用记录？ | 触发方式 |
+| --- | --- | --- | --- |
+| `ios-build-check` | 代码 + 依赖 + Flutter 3.44.2 + Xcode 能不能编译过（不签名、不上传） | **不需要** | push 到 `ci/**` 分支；或在 Codemagic 控制台手动 Start build |
+| `ios-testflight` | 完整签名链路 + 上传 TestFlight（能不能分发） | **需要**（app_store 描述文件依赖 ASC 应用记录） | push 到 `main`；或在 Codemagic 控制台手动 Start build |
+
+`ios-build-check` 的脚本只有两步：`flutter pub get` → `flutter build ios --release --no-codesign`
+（若某个 Flutter 版本去掉了 `--no-codesign`，脚本会自动退化成 `flutter build ios --simulator --release`，
+两者都不需要签名，也都不需要 ASC 应用记录）。它不引用 `app_store` 变量组，也不挂 `app_store_connect` 集成。
+
+**为什么拆成两条**：Apple 只能为 ASC 里**已经存在**的应用记录生成 app_store 描述文件。
+应用记录没建好之前，`ios-testflight` 必然在签名阶段失败，而「代码本身编不编得过」
+这件事一次都没被验证过 —— 签名错误会把编译错误一起盖住。有了 `ios-build-check`，
+在 ASC 记录建好之前就能先证明编译这层是通的，把「代码问题」和「账号/签名问题」分开定位。
+
+`ios-build-check` **刻意不挂 main**：main 的 push 交给 `ios-testflight`，避免每次提交都跑两条
+iOS 构建、白白多花一份 `mac_mini_m2` 的构建分钟数。
+
+### 7.2 最近几次 `ios-testflight` 失败的真实原因
+
+Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录：
+
+| 构建 ID | 失败信息 |
+| --- | --- |
+| `6b378adab54557beaf60d7d5` | `No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"` |
+| `6b378bea0da2ce827fdef717` | `No matching profiles found for bundle identifier "com.prodbits.apps.LocalLLMX" and distribution type "app_store"` |
+| `6b378e21a348387bbac3abf1` | 已越过签名阶段，卡在 Swift 编译：`Cannot find 'OsBackgroundDownloadManager' in scope`（`ios/Runner/AppDelegate.swift:35`、`:46`） |
+
+解释：
+
+1. **前两次是签名阶段的硬阻塞**。`app-store-connect fetch-signing-files --create` 要为
+   `com.prodbits.apps.LocalLLMX` 生成 app_store 描述文件，而描述文件依赖 App Store Connect 里
+   已存在的应用记录。ASC 里还没建这条记录 → 拿不到描述文件 → 报
+   `No matching profiles found for bundle identifier "..." and distribution type "app_store"`。
+   **这一步只能由账号的 Account Holder 在网页端建应用记录，CI 绕不过去**（见 2.3）。
+2. **最新一次已经越过签名**：日志里 `Fetch signing files`、`Add certificates to keychain`、
+   `Set up code signing settings` 三个步骤都是 success，卡在 `Build ipa` 的 Xcode 编译阶段。
+   真正的错误是 `ios/Runner/OsBackgroundDownloadManager.swift` **没有被加入 Xcode 工程的 Sources
+   编译阶段**（`ios/Runner.xcodeproj/project.pbxproj` 里查不到这个文件），所以
+   `AppDelegate.swift` 引用不到 `OsBackgroundDownloadManager` 这个类型。
+   这是**代码/工程文件问题，与 ASC 无关**，也正是 `ios-build-check` 这条工作流能提前暴露的那类问题。
+
+### 7.3 App Store Connect 应用记录建好后的验收步骤
+
+前提：ASC 里已存在 bundle id = `com.prodbits.apps.LocalLLMX` 的应用记录（操作见 2.3）。
+
+1. **先跑 `ios-build-check`**：push 到任意 `ci/**` 分支，或在控制台手动 Start build 并选
+   `ios-build-check`。目的是先确认代码这层是绿的，别把编译错误带进签名阶段。
+2. **再跑 `ios-testflight`**：push 到 `main`，或控制台手动 Start build 选 `ios-testflight` + `main`。
+   预期产物：`build/ios/ipa/*.ipa` 被收集为构建产物，日志结尾出现 TestFlight 提交成功提示。
+3. **上传验收**：ASC → TestFlight → LocalMind X → 构建列表，等 5–15 分钟处理完，
+   状态变成 **Ready to Test**；iPhone 装 TestFlight App 即可安装（详见第四节）。
+4. **如果 ASC 上用的 bundle id 不是 `com.prodbits.apps.LocalLLMX`**：不用改仓库，
+   在 Codemagic 变量组 `app_store` 里加一个变量即可（二选一）：
+   - `BUNDLE_ID_OVERRIDE` = 你的 bundle id（推荐，优先级最高）；
+   - `BUNDLE_ID` = 你的 bundle id（同名覆盖，组变量优先于 `codemagic.yaml` 里 `vars` 的默认值）。
+
+   `codemagic.yaml` 里 `vars.BUNDLE_ID` 只是默认值，生效值由 `ios-testflight` 的
+   **Resolve bundle id** 步骤算出，结果写进 `CM_ENV` 传给后面的签名步骤（签名逻辑本身没改）。
