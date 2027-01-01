@@ -399,15 +399,16 @@ Codemagic 应用 `localmind-x`（workflow `ios-testflight`）的构建记录，�
    uploadedDate `2027-01-01T06:01:47-08:00`。
    **签名、编译、ipa、上传、TestFlight 校验全部通过。**
 
-### 7.3 `ios-build-check` 实测结果（三次）
+### 7.3 `ios-build-check` 实测结果（四次）
 
-三次都跑在分支 `ci/w1-build-check`、workflow `ios-build-check` 上。
+四次都跑在分支 `ci/w1-build-check`、workflow `ios-build-check` 上。
 
 | 构建 ID | 代码状态 | 结果 |
 | --- | --- | --- |
 | `6b37918d0fdfac735f6f09c5` | iOS 编译错误修复前 | **failed** —— 两个 Swift 编译错误 |
 | `6b3793ed0ebdf1dee9368280` | 合入 main 的第一个 iOS 修复后 | **failed** —— 前两个错误消失，剩第三个 Swift 编译错误 |
 | `6b37967bd76aa94f0a4e2171` | 合入 main 的第二个 iOS 修复后 | **finished（success）** —— `✓ Built build/ios/iphoneos/Runner.app (131.2MB)` |
+| `6b37b2c2639a86337f37f10a` | 再合入 main 的合规底座（隐私清单/ATS/entitlements 等）后 | **finished（success）** —— `✓ Built build/ios/iphoneos/Runner.app (131.2MB)` |
 
 两次都是 `Get Flutter packages` → success，`Build iOS without code signing` → failed，
 **失败在 Xcode 编译阶段，不是签名阶段**。日志关键行：
@@ -444,10 +445,11 @@ Swift Compiler Error (Xcode): 'async' property access in a function that does no
    「代码 + 依赖 + Flutter 3.44.2 + Xcode」这一层可以独立验证，完全不依赖 ASC 应用记录。
    （`Warning: Building for device with codesigning disabled` 也证明了 `--no-codesign` 在
    Flutter 3.44.2 上可用；失败时脚本会打 `::error::` 并把日志尾部 100 行贴出来。）
-2. **三次运行把三个编译错误逐层剥出来，修完后转绿**：先是 `OsBackgroundDownloadManager` 不在
+2. **四次运行把三个编译错误逐层剥出来，修完后转绿**：先是 `OsBackgroundDownloadManager` 不在
    Xcode 编译范围 + `override` 无处可覆写，再是 `session?.allTasks` 在同步函数里访问 `async` 属性。
-   三条都在 iOS 侧修掉后，第三次运行 `6b37967bd76aa94f0a4e2171` 全绿，产物
-   `build/ios/iphoneos/Runner.app`（131.2MB，真机 arm64 架构、无签名）。
+   三条都在 iOS 侧修掉后，第三次运行 `6b37967bd76aa94f0a4e2171` 全绿；第四次
+   `6b37b2c2639a86337f37f10a` 在合入 main 的合规底座（隐私清单 / ATS / entitlements 等）后仍然全绿，
+   产物都是 `build/ios/iphoneos/Runner.app`（131.2MB，真机 arm64 架构、无签名）。
    **这就是这条工作流的价值**：在 ASC 应用记录还没就绪的时候，它照样能回答
    「代码这一层到底通不通」。
 3. **实测注意（平台行为）**：这三次构建都是用 `POST /builds` 手动触发的。
