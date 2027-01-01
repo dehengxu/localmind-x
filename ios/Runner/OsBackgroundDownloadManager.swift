@@ -49,6 +49,10 @@ final class OsBackgroundDownloadManager: NSObject {
     /// taskId -> hand-off, kept to resolve download tasks back to payloads.
     private var handOffs: [String: HandOff] = [:]
 
+    /// taskId -> live task, kept so a cancel can reach the task without reading
+    /// `URLSession.allTasks` (an `async` property in newer SDKs).
+    private var tasks: [String: URLSessionTask] = [:]
+
     /// Called by AppDelegate with launchOptions so events delivered while the
     /// app was not running can complete the stored handler.
     func handleLaunch(options: [UIApplication.LaunchOptionsKey: Any]?) {
@@ -120,16 +124,15 @@ final class OsBackgroundDownloadManager: NSObject {
         }
         let task = session.downloadTask(with: request)
         task.taskDescription = handOff.taskId
+        queue.sync { tasks[handOff.taskId] = task }
         os_log("OS download hand-off %{public}@", log: log, type: .info, handOff.taskId)
         task.resume()
     }
 
     private func cancel(taskId: String) {
         queue.sync {
-            let pending = session?.allTasks ?? []
-            for task in pending where task.taskDescription == taskId {
-                task.cancel()
-            }
+            tasks[taskId]?.cancel()
+            tasks.removeValue(forKey: taskId)
             handOffs.removeValue(forKey: taskId)
         }
     }
@@ -198,6 +201,9 @@ extension OsBackgroundDownloadManager: URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let identifier = task.taskDescription {
+            queue.sync { _ = tasks.removeValue(forKey: identifier) }
+        }
         guard let downloadTask = task as? URLSessionDownloadTask,
               let identifier = downloadTask.taskDescription else { return }
         guard let error = error else {
