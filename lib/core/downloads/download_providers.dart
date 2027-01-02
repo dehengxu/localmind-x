@@ -9,6 +9,7 @@ import '../providers/service_providers.dart';
 import '../providers/storage_providers.dart';
 import '../utils/disk_space.dart';
 import 'download_engine.dart';
+import 'download_lifecycle_observer.dart';
 
 /// Shared download engine singleton: one queue, one task store, one
 /// sidecar/resume lineage — consumed by the GGUF import flow and TTS bundle
@@ -31,4 +32,17 @@ final downloadEngineProvider = Provider<DownloadEngine>((ref) {
   );
   ref.onDispose(() => engine.dispose());
   return engine;
+});
+
+/// Drives pause/resume of engine tasks from app lifecycle and connectivity
+/// changes. The host widget in `features/on_device/views` starts and stops it.
+final downloadLifecycleObserverProvider = Provider<DownloadLifecycleObserver>((
+  ref,
+) {
+  final observer = DownloadLifecycleObserver(
+    controller: ref.watch(downloadEngineProvider),
+    autoResumeEnabled: () => ref.read(settingsProvider).downloadAutoResume,
+  );
+  ref.onDispose(() => observer.stop());
+  return observer;
 });

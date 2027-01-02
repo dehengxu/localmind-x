@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/on_device_providers.dart';
+import '../../../core/downloads/download_providers.dart';
 
 /// App-lifecycle host that starts the download lifecycle observer (app
 /// backgrounding, detachment and connectivity changes driving pause/resume

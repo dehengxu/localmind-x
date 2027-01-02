@@ -47,6 +47,8 @@ dependencies:
   connectivity_plus: ^6.1.5
   crypto: ^3.0.7
   flutter_secure_storage: ^10.3.1
+  # Used by lib/core/utils/disk_space.dart for the free-space probe.
+  ffi: ^2.1.0
   aws_common: ^0.7.7
   aws_signature_v4: ^0.6.11
   cryptography: ^2.9.0
