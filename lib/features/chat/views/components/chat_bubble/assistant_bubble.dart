@@ -5,16 +5,21 @@ import 'package:localmind/core/models/enums.dart';
 import 'package:localmind/core/theme/colors.dart';
 import 'package:localmind/features/chat/data/models/message.dart';
 import 'package:localmind/features/chat/views/components/processing_indicator.dart';
-import 'package:localmind/features/chat/views/components/typing_indicator.dart';
+import 'package:localmind/features/chat/views/components/awaiting_reply_indicator.dart';
 import 'package:localmind/features/chat/views/components/reasoning_widget.dart';
 import 'package:localmind/features/chat/views/components/message_action_bar.dart';
 import 'package:localmind/features/chat/views/components/message_actions_sheet.dart';
 import 'package:localmind/features/chat/views/components/message_variant_navigator.dart';
+import 'package:localmind/features/chat/views/components/reply_cost_badge.dart';
 import 'markdown/themed_gpt_markdown.dart';
 import 'tool_bubble/tool_timeline.dart';
 import 'chat_error_display.dart';
+import 'thinking_only_notice.dart';
 import 'attachment_list.dart';
+import 'picture_tag_content.dart';
+import 'package:localmind/core/services/generated_image_files.dart';
 import '../../../data/image_generation_service.dart';
+import '../../../utils/picture_tags.dart';
 
 class AssistantBubble extends StatelessWidget {
   const AssistantBubble({
@@ -33,6 +38,7 @@ class AssistantBubble extends StatelessWidget {
     this.onShare,
     this.allMessages = const [],
     this.isStreaming = false,
+    this.showReasoning = true,
   });
 
   final Message message;
@@ -50,11 +56,24 @@ class AssistantBubble extends StatelessWidget {
   final void Function(int direction)? onCycleVariant;
   final bool isStreaming;
 
+  /// False when a list of steps above this bubble already shows the
+  /// thinking.
+  final bool showReasoning;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final attachments = message.attachmentPaths ?? const <String>[];
+    final hasPictures = hasPictureTags(message.content);
+    // Picture-tag images render in place, so only the rest go at the end.
+    final trailingAttachments = hasPictures
+        ? [
+            for (final path in attachments)
+              if (GeneratedImageFiles.pictureIndexOf(path, message.id) == null)
+                path,
+          ]
+        : attachments;
     final imageOnly = message.content.trim().isEmpty && attachments.isNotEmpty;
     final imageError =
         ImageGenerationFailure.fromCode(message.errorMessage) != null;
@@ -66,7 +85,8 @@ class AssistantBubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (message.reasoningContent != null &&
+          if (showReasoning &&
+              message.reasoningContent != null &&
               message.reasoningContent!.isNotEmpty)
             ReasoningWidget(
               reasoningContent: message.reasoningContent,
@@ -76,9 +96,9 @@ class AssistantBubble extends StatelessWidget {
           if (isStreaming && message.content.isEmpty && message.isProcessing)
             const ProcessingIndicator()
           else if (isStreaming && message.content.isEmpty)
-            const TypingIndicator()
+            const AwaitingReplyIndicator()
           else if (isStreaming)
-            _StreamingContent(content: message.content, isDark: isDark)
+            _StreamingContent(message: message, isDark: isDark)
           else if (message.content.isEmpty &&
               !imageOnly &&
               !imageError &&
@@ -92,10 +112,22 @@ class AssistantBubble extends StatelessWidget {
                 color: muted,
               ),
             )
+          else if (hasPictures)
+            PictureTagContent(
+              message: message,
+              content: message.content,
+              isDark: isDark,
+            )
           else if (message.content.trim().isNotEmpty)
-            MarkdownContent(content: message.content, isDark: isDark),
-          if (attachments.isNotEmpty)
-            AttachmentList(paths: attachments, isUser: false),
+            MarkdownContent(content: message.content, isDark: isDark)
+          else if ((message.reasoningContent?.trim().isNotEmpty ?? false) &&
+              !imageOnly &&
+              !imageError &&
+              message.status != MessageStatus.error &&
+              (message.toolEvents?.isEmpty ?? true))
+            ThinkingOnlyNotice(hitTokenLimit: message.stopReason == 'length'),
+          if (trailingAttachments.isNotEmpty)
+            AttachmentList(paths: trailingAttachments, isUser: false),
           if (message.status == MessageStatus.error &&
               message.errorMessage != null &&
               message.errorMessage!.isNotEmpty)
@@ -121,57 +153,79 @@ class AssistantBubble extends StatelessWidget {
               padding: EdgeInsets.only(top: 8),
               child: _StreamingIndicator(),
             ),
-          // The model name, time and generation stats live in the
-          // actions sheet ("more") rather than under every reply.
+          // Per-reply provider cost (when reported, e.g. OpenRouter) is shown
+          // inline alongside the action bar; full generation stats live in the
+          // actions sheet ("more").
           if (!isStreaming)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(
-                children: [
-                  Transform.translate(
-                    offset: const Offset(-10, 0),
-                    child: MessageActionBar(
-                      actions: MessageActions(
-                        content: imageOnly || imageError
-                            ? ''
-                            : message.content.isEmpty
-                            ? AppLocalizations.of(context)!.no_response
-                            : message.content,
-                        messageId: message.id,
-                        conversationId: message.conversationId,
-                        modelId: message.modelId,
-                        createdAt: message.createdAt,
-                        tokenCount: message.tokenCount,
-                        inputTokenCount: message.inputTokenCount,
-                        generationTimeMs: message.generationTimeMs,
-                        ttftMs: message.ttftMs,
-                        tokensPerSecond: message.tokensPerSecond,
-                        stopReason: message.stopReason,
-                        onCopy: onCopy,
-                        onRetry: onRetry,
-                        onDelete: onDelete,
-                        onEdit: imageOnly || imageError ? null : onEdit,
-                        onBranch: onBranch,
-                        onContinue: imageOnly || imageError ? null : onContinue,
-                        onSave: imageOnly || imageError || onSave == null
-                            ? null
-                            : () => onSave!(message),
-                        onShare: imageError ? null : onShare,
-                        onModelInfo: imageOnly || imageError
-                            ? null
-                            : onModelLongPress,
-                      ),
+            Builder(
+              builder: (context) {
+                final actions = MessageActions(
+                  content: imageOnly || imageError
+                      ? ''
+                      : message.content.isEmpty
+                      ? AppLocalizations.of(context)!.no_response
+                      : stripPictureTags(message.content),
+                  messageId: message.id,
+                  conversationId: message.conversationId,
+                  modelId: message.modelId,
+                  createdAt: message.createdAt,
+                  tokenCount: message.tokenCount,
+                  inputTokenCount: message.inputTokenCount,
+                  generationTimeMs: message.generationTimeMs,
+                  ttftMs: message.ttftMs,
+                  tokensPerSecond: message.tokensPerSecond,
+                  stopReason: message.stopReason,
+                  costUsd: message.costUsd,
+                  onCopy: onCopy,
+                  onRetry: onRetry,
+                  onDelete: onDelete,
+                  onEdit: imageOnly || imageError ? null : onEdit,
+                  onBranch: onBranch,
+                  onContinue: imageOnly || imageError ? null : onContinue,
+                  onSave: imageOnly || imageError || onSave == null
+                      ? null
+                      : () => onSave!(message),
+                  onShare: imageError ? null : onShare,
+                  onModelInfo: imageOnly || imageError
+                      ? null
+                      : onModelLongPress,
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: 2,
+                      children: [
+                        Transform.translate(
+                          offset: const Offset(-10, 0),
+                          child: MessageActionBar(actions: actions),
+                        ),
+                        if (message.costUsd != null || onCycleVariant != null)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (message.costUsd != null)
+                                ReplyCostBadge(
+                                  costUsd: message.costUsd!,
+                                  onTap: () =>
+                                      showMessageActionsSheet(context, actions),
+                                ),
+                              if (onCycleVariant != null)
+                                MessageVariantNavigator(
+                                  message: message,
+                                  allMessages: allMessages,
+                                  onCycle: onCycleVariant!,
+                                ),
+                            ],
+                          ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  if (onCycleVariant != null)
-                    MessageVariantNavigator(
-                      message: message,
-                      allMessages: allMessages,
-                      onCycle: onCycleVariant!,
-                    ),
-                ],
-              ),
+                );
+              },
             ),
         ],
       ),
@@ -180,10 +234,12 @@ class AssistantBubble extends StatelessWidget {
 }
 
 class _StreamingContent extends StatefulWidget {
-  const _StreamingContent({required this.content, required this.isDark});
+  const _StreamingContent({required this.message, required this.isDark});
 
-  final String content;
+  final Message message;
   final bool isDark;
+
+  String get content => message.content;
 
   @override
   State<_StreamingContent> createState() => _StreamingContentState();
@@ -231,6 +287,14 @@ class _StreamingContentState extends State<_StreamingContent> {
 
   @override
   Widget build(BuildContext context) {
+    if (hasPictureTags(_visibleContent, streaming: true)) {
+      return PictureTagContent(
+        message: widget.message,
+        content: _visibleContent,
+        isDark: widget.isDark,
+        streaming: true,
+      );
+    }
     return MarkdownBodyContent(
       content: _visibleContent,
       isDark: widget.isDark,

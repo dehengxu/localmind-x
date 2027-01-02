@@ -24,6 +24,10 @@ class _TtsApi {
   final _TtsInitExtDart? initExt;
   final _TtsStartWithVoiceDart? startWithVoice;
 
+  // Streamed PCM (llamadart-native v1.0.0-1). Older wrappers lack it; the
+  // per-model capability bit then does not matter.
+  final _TtsStartStreamingDart? startStreaming;
+
   // Predefined-voice listing (llamadart-native v0.9.0).
   final _TtsGetVoiceCountDart? getVoiceCount;
   final _TtsGetVoiceNameDart? getVoiceName;
@@ -48,6 +52,7 @@ class _TtsApi {
     required this.getInfoExt,
     required this.initExt,
     required this.startWithVoice,
+    required this.startStreaming,
     required this.getVoiceCount,
     required this.getVoiceName,
   });
@@ -62,115 +67,263 @@ class _TtsApi {
   /// Whether the runtime lists predefined voices.
   bool get listsVoices => getVoiceCount != null && getVoiceName != null;
 
-  static _TtsApi? tryLoad(DynamicLibrary library) {
+  static _TtsApi? tryLoad(Pointer<NativeType> Function(String) symbol) {
+    bool has(String name) {
+      try {
+        return symbol(name) != nullptr;
+      } on ArgumentError {
+        return false;
+      }
+    }
+
     try {
-      const setCancelFlagSymbol = 'llama_dart_tts_set_cancel_flag';
-      const evalCallbackSymbol = 'llama_dart_tts_eval_callback';
-      bool has(String symbol) => library.providesSymbol(symbol);
-      const supportedModelTypesSymbol = 'llama_dart_tts_supported_model_types';
-      const getInfoExtSymbol = 'llama_dart_tts_get_info_ext';
-      const initExtSymbol = 'llama_dart_tts_init_ext';
-      const startWithVoiceSymbol = 'llama_dart_tts_start_with_voice';
-      const getVoiceCountSymbol = 'llama_dart_tts_get_voice_count';
-      const getVoiceNameSymbol = 'llama_dart_tts_get_voice_name';
+      final apiVersion = symbol('llama_dart_tts_api_version')
+          .cast<NativeFunction<_TtsApiVersionNative>>()
+          .asFunction<_TtsApiVersionDart>();
+      if (apiVersion() != LLAMA_DART_TTS_API_VERSION) return null;
       return _TtsApi(
-        apiVersion: library
-            .lookupFunction<_TtsApiVersionNative, _TtsApiVersionDart>(
-              'llama_dart_tts_api_version',
-            ),
-        requestDefault: library
-            .lookupFunction<_TtsRequestDefaultNative, _TtsRequestDefaultDart>(
-              'llama_dart_tts_request_default',
-            ),
-        getInfo: library.lookupFunction<_TtsGetInfoNative, _TtsGetInfoDart>(
-          'llama_dart_tts_get_info',
-        ),
-        init: library.lookupFunction<_TtsInitNative, _TtsInitDart>(
+        apiVersion: apiVersion,
+        requestDefault: symbol('llama_dart_tts_request_default')
+            .cast<NativeFunction<_TtsRequestDefaultNative>>()
+            .asFunction<_TtsRequestDefaultDart>(),
+        getInfo: symbol('llama_dart_tts_get_info')
+            .cast<NativeFunction<_TtsGetInfoNative>>()
+            .asFunction<_TtsGetInfoDart>(),
+        init: symbol(
           'llama_dart_tts_init',
-        ),
-        free: library.lookupFunction<_TtsFreeNative, _TtsFreeDart>(
+        ).cast<NativeFunction<_TtsInitNative>>().asFunction<_TtsInitDart>(),
+        free: symbol(
           'llama_dart_tts_free',
-        ),
-        freeAddress: library.lookup('llama_dart_tts_free'),
-        start: library.lookupFunction<_TtsStartNative, _TtsStartDart>(
+        ).cast<NativeFunction<_TtsFreeNative>>().asFunction<_TtsFreeDart>(),
+        freeAddress: symbol('llama_dart_tts_free').cast(),
+        start: symbol(
           'llama_dart_tts_start',
-        ),
-        step: library.lookupFunction<_TtsStepNative, _TtsStepDart>(
+        ).cast<NativeFunction<_TtsStartNative>>().asFunction<_TtsStartDart>(),
+        step: symbol(
           'llama_dart_tts_step',
-        ),
-        cancel: library.lookupFunction<_TtsCancelNative, _TtsCancelDart>(
+        ).cast<NativeFunction<_TtsStepNative>>().asFunction<_TtsStepDart>(),
+        cancel: symbol(
           'llama_dart_tts_cancel',
-        ),
-        reset: library.lookupFunction<_TtsResetNative, _TtsResetDart>(
+        ).cast<NativeFunction<_TtsCancelNative>>().asFunction<_TtsCancelDart>(),
+        reset: symbol(
           'llama_dart_tts_reset',
-        ),
-        getOutputInfo: library
-            .lookupFunction<_TtsGetOutputInfoNative, _TtsGetOutputInfoDart>(
-              'llama_dart_tts_get_output_info',
-            ),
-        readPcm: library.lookupFunction<_TtsReadPcmNative, _TtsReadPcmDart>(
-          'llama_dart_tts_read_pcm',
-        ),
-        lastError: library
-            .lookupFunction<_TtsLastErrorNative, _TtsLastErrorDart>(
-              'llama_dart_tts_last_error',
-            ),
-        setCancelFlag: library.providesSymbol(setCancelFlagSymbol)
-            ? library.lookupFunction<
-                _TtsSetCancelFlagNative,
-                _TtsSetCancelFlagDart
-              >(setCancelFlagSymbol)
+        ).cast<NativeFunction<_TtsResetNative>>().asFunction<_TtsResetDart>(),
+        getOutputInfo: symbol('llama_dart_tts_get_output_info')
+            .cast<NativeFunction<_TtsGetOutputInfoNative>>()
+            .asFunction<_TtsGetOutputInfoDart>(),
+        readPcm: symbol('llama_dart_tts_read_pcm')
+            .cast<NativeFunction<_TtsReadPcmNative>>()
+            .asFunction<_TtsReadPcmDart>(),
+        lastError: symbol('llama_dart_tts_last_error')
+            .cast<NativeFunction<_TtsLastErrorNative>>()
+            .asFunction<_TtsLastErrorDart>(),
+        setCancelFlag: has('llama_dart_tts_set_cancel_flag')
+            ? symbol('llama_dart_tts_set_cancel_flag')
+                  .cast<NativeFunction<_TtsSetCancelFlagNative>>()
+                  .asFunction<_TtsSetCancelFlagDart>()
             : null,
-        evalCallback: library.providesSymbol(evalCallbackSymbol)
-            ? library.lookup<
-                NativeFunction<ggml_backend_sched_eval_callbackFunction>
-              >(evalCallbackSymbol)
+        supportedModelTypes: has('llama_dart_tts_supported_model_types')
+            ? symbol('llama_dart_tts_supported_model_types')
+                  .cast<NativeFunction<_TtsSupportedModelTypesNative>>()
+                  .asFunction<_TtsSupportedModelTypesDart>()
+            : null,
+        getInfoExt: has('llama_dart_tts_get_info_ext')
+            ? symbol('llama_dart_tts_get_info_ext')
+                  .cast<NativeFunction<_TtsGetInfoExtNative>>()
+                  .asFunction<_TtsGetInfoExtDart>()
+            : null,
+        initExt: has('llama_dart_tts_init_ext')
+            ? symbol('llama_dart_tts_init_ext')
+                  .cast<NativeFunction<_TtsInitExtNative>>()
+                  .asFunction<_TtsInitExtDart>()
+            : null,
+        startWithVoice: has('llama_dart_tts_start_with_voice')
+            ? symbol('llama_dart_tts_start_with_voice')
+                  .cast<NativeFunction<_TtsStartWithVoiceNative>>()
+                  .asFunction<_TtsStartWithVoiceDart>()
+            : null,
+        startStreaming: has('llama_dart_tts_start_streaming')
+            ? symbol('llama_dart_tts_start_streaming')
+                  .cast<NativeFunction<_TtsStartStreamingNative>>()
+                  .asFunction<_TtsStartStreamingDart>()
+            : null,
+        getVoiceCount: has('llama_dart_tts_get_voice_count')
+            ? symbol('llama_dart_tts_get_voice_count')
+                  .cast<NativeFunction<_TtsGetVoiceCountNative>>()
+                  .asFunction<_TtsGetVoiceCountDart>()
+            : null,
+        getVoiceName: has('llama_dart_tts_get_voice_name')
+            ? symbol('llama_dart_tts_get_voice_name')
+                  .cast<NativeFunction<_TtsGetVoiceNameNative>>()
+                  .asFunction<_TtsGetVoiceNameDart>()
+            : null,
+        evalCallback: has('llama_dart_tts_eval_callback')
+            ? symbol('llama_dart_tts_eval_callback').cast()
             : nullptr,
-        supportedModelTypes: has(supportedModelTypesSymbol)
-            ? library.lookupFunction<
-                _TtsSupportedModelTypesNative,
-                _TtsSupportedModelTypesDart
-              >(supportedModelTypesSymbol)
-            : null,
-        getInfoExt: has(getInfoExtSymbol)
-            ? library.lookupFunction<_TtsGetInfoExtNative, _TtsGetInfoExtDart>(
-                getInfoExtSymbol,
-              )
-            : null,
-        initExt: has(initExtSymbol)
-            ? library.lookupFunction<_TtsInitExtNative, _TtsInitExtDart>(
-                initExtSymbol,
-              )
-            : null,
-        startWithVoice: has(startWithVoiceSymbol)
-            ? library.lookupFunction<
-                _TtsStartWithVoiceNative,
-                _TtsStartWithVoiceDart
-              >(startWithVoiceSymbol)
-            : null,
-        getVoiceCount: has(getVoiceCountSymbol)
-            ? library.lookupFunction<
-                _TtsGetVoiceCountNative,
-                _TtsGetVoiceCountDart
-              >(getVoiceCountSymbol)
-            : null,
-        getVoiceName: has(getVoiceNameSymbol)
-            ? library
-                  .lookupFunction<_TtsGetVoiceNameNative, _TtsGetVoiceNameDart>(
-                    getVoiceNameSymbol,
-                  )
-            : null,
       );
-    } catch (_) {
+    } on ArgumentError {
+      return null;
+    }
+  }
+}
+
+const int _asrStreamKnownModeMask = (1 << 1) | (1 << 2);
+
+class _AsrStreamApi {
+  final _AsrStreamApiVersionDart apiVersion;
+  final _AsrStreamSupportedModesDart supportedModes;
+  final _AsrStreamParamsDefaultDart paramsDefault;
+  final _AsrStreamGetInfoDart getInfo;
+  final _AsrStreamInitDart init;
+  final _AsrStreamFreeDart free;
+  final Pointer<NativeFinalizerFunction> freeAddress;
+  final _AsrStreamPushDart push;
+  final _AsrStreamFinishDart finish;
+  final _AsrStreamStepDart step;
+  final _AsrStreamReadTextDart readText;
+  final _AsrStreamCancelDart cancel;
+  final _AsrStreamSetCancelFlagDart setCancelFlag;
+  final _AsrStreamResetDart reset;
+  final _AsrStreamLastErrorDart lastError;
+  final int acceptedModes;
+
+  const _AsrStreamApi({
+    required this.apiVersion,
+    required this.supportedModes,
+    required this.paramsDefault,
+    required this.getInfo,
+    required this.init,
+    required this.free,
+    required this.freeAddress,
+    required this.push,
+    required this.finish,
+    required this.step,
+    required this.readText,
+    required this.cancel,
+    required this.setCancelFlag,
+    required this.reset,
+    required this.lastError,
+    required this.acceptedModes,
+  });
+
+  static _AsrStreamApi? tryLoad(Pointer<NativeType> Function(String) symbol) {
+    Pointer<NativeType>? resolve(String name) {
+      final address = symbol(name);
+      return address == nullptr ? null : address;
+    }
+
+    try {
+      final versionPtr = resolve('llama_dart_asr_stream_api_version');
+      if (versionPtr == null) return null;
+      final apiVersion = versionPtr
+          .cast<NativeFunction<_AsrStreamApiVersionNative>>()
+          .asFunction<_AsrStreamApiVersionDart>();
+      if (apiVersion() != LLAMA_DART_ASR_STREAM_API_VERSION) return null;
+
+      final supportedModesPtr = resolve(
+        'llama_dart_asr_stream_supported_modes',
+      );
+      final paramsDefaultPtr = resolve('llama_dart_asr_stream_params_default');
+      final getInfoPtr = resolve('llama_dart_asr_stream_get_info');
+      final initPtr = resolve('llama_dart_asr_stream_init');
+      final freePtr = resolve('llama_dart_asr_stream_free');
+      final pushPtr = resolve('llama_dart_asr_stream_push');
+      final finishPtr = resolve('llama_dart_asr_stream_finish');
+      final stepPtr = resolve('llama_dart_asr_stream_step');
+      final readTextPtr = resolve('llama_dart_asr_stream_read_text');
+      final cancelPtr = resolve('llama_dart_asr_stream_cancel');
+      final setCancelFlagPtr = resolve('llama_dart_asr_stream_set_cancel_flag');
+      final resetPtr = resolve('llama_dart_asr_stream_reset');
+      final lastErrorPtr = resolve('llama_dart_asr_stream_last_error');
+
+      if (supportedModesPtr == null ||
+          paramsDefaultPtr == null ||
+          getInfoPtr == null ||
+          initPtr == null ||
+          freePtr == null ||
+          pushPtr == null ||
+          finishPtr == null ||
+          stepPtr == null ||
+          readTextPtr == null ||
+          cancelPtr == null ||
+          setCancelFlagPtr == null ||
+          resetPtr == null ||
+          lastErrorPtr == null) {
+        return null;
+      }
+
+      final supportedModes = supportedModesPtr
+          .cast<NativeFunction<_AsrStreamSupportedModesNative>>()
+          .asFunction<_AsrStreamSupportedModesDart>();
+
+      return _AsrStreamApi(
+        apiVersion: apiVersion,
+        supportedModes: supportedModes,
+        paramsDefault: paramsDefaultPtr
+            .cast<NativeFunction<_AsrStreamParamsDefaultNative>>()
+            .asFunction<_AsrStreamParamsDefaultDart>(),
+        getInfo: getInfoPtr
+            .cast<NativeFunction<_AsrStreamGetInfoNative>>()
+            .asFunction<_AsrStreamGetInfoDart>(),
+        init: initPtr
+            .cast<NativeFunction<_AsrStreamInitNative>>()
+            .asFunction<_AsrStreamInitDart>(),
+        free: freePtr
+            .cast<NativeFunction<_AsrStreamFreeNative>>()
+            .asFunction<_AsrStreamFreeDart>(),
+        freeAddress: freePtr.cast(),
+        push: pushPtr
+            .cast<NativeFunction<_AsrStreamPushNative>>()
+            .asFunction<_AsrStreamPushDart>(),
+        finish: finishPtr
+            .cast<NativeFunction<_AsrStreamFinishNative>>()
+            .asFunction<_AsrStreamFinishDart>(),
+        step: stepPtr
+            .cast<NativeFunction<_AsrStreamStepNative>>()
+            .asFunction<_AsrStreamStepDart>(),
+        readText: readTextPtr
+            .cast<NativeFunction<_AsrStreamReadTextNative>>()
+            .asFunction<_AsrStreamReadTextDart>(),
+        cancel: cancelPtr
+            .cast<NativeFunction<_AsrStreamCancelNative>>()
+            .asFunction<_AsrStreamCancelDart>(),
+        setCancelFlag: setCancelFlagPtr
+            .cast<NativeFunction<_AsrStreamSetCancelFlagNative>>()
+            .asFunction<_AsrStreamSetCancelFlagDart>(),
+        reset: resetPtr
+            .cast<NativeFunction<_AsrStreamResetNative>>()
+            .asFunction<_AsrStreamResetDart>(),
+        lastError: lastErrorPtr
+            .cast<NativeFunction<_AsrStreamLastErrorNative>>()
+            .asFunction<_AsrStreamLastErrorDart>(),
+        acceptedModes: supportedModes() & _asrStreamKnownModeMask,
+      );
+    } on ArgumentError {
       return null;
     }
   }
 }
 
 class _ReasoningBudgetApi {
-  const _ReasoningBudgetApi({required this.init});
+  const _ReasoningBudgetApi({required this.init, this.initMulti});
+
+  static const _singleSymbol = 'llama_dart_sampler_init_reasoning_budget';
+  static const _multiSymbol = 'llama_dart_sampler_init_reasoning_budget_multi';
+  static const _multiEndRequirement =
+      'llama.cpp template-derived thinking-budget ends require '
+      'llamadart-native v1.0.0-4 or newer with $_multiSymbol.';
 
   final _LlamaDartReasoningBudgetInitDart init;
+  final DartLlama_dart_sampler_init_reasoning_budget_multi? initMulti;
+
+  _ReasoningBudgetApi requireMultiEnd(bool required) {
+    if (required && initMulti == null) {
+      throw LlamaUnsupportedException(
+        '$_multiEndRequirement The selected native runtime does not export it.',
+      );
+    }
+    return this;
+  }
 
   Pointer<llama_sampler> initSampler({
     required Pointer<llama_vocab> vocab,
@@ -179,28 +332,47 @@ class _ReasoningBudgetApi {
     required Pointer<llama_sampler> grammarSampler,
     required Pointer<Int32> promptTokens,
     required int promptTokenCount,
-  }) {
-    final startTag = config.startTag.toNativeUtf8();
-    final endTag = config.endTag.toNativeUtf8();
-    final forcedMessage = config.forcedMessage.toNativeUtf8();
-    try {
-      return init(
+  }) => using((arena) {
+    final startTag = config.startTag
+        .toNativeUtf8(allocator: arena)
+        .cast<Char>();
+    final endTag = config.endTag.toNativeUtf8(allocator: arena).cast<Char>();
+    final forcedMessage = config.forcedMessage
+        .toNativeUtf8(allocator: arena)
+        .cast<Char>();
+    final ends = config.naturalEndTags;
+    if (ends != null) {
+      final tags = arena<Pointer<Char>>(ends.length);
+      for (var i = 0; i < ends.length; i++) {
+        tags[i] = ends[i].toNativeUtf8(allocator: arena).cast<Char>();
+      }
+      return initMulti!(
         vocab,
-        startTag.cast(),
-        endTag.cast(),
-        forcedMessage.cast(),
+        startTag,
+        endTag,
+        forcedMessage,
+        tags,
+        ends.length,
+        pauseGrammarDuringReasoning ? config.grammarReplayEndIndex ?? -1 : -1,
         config.maxTokens,
         pauseGrammarDuringReasoning,
         grammarSampler,
         promptTokens,
         promptTokenCount,
       );
-    } finally {
-      malloc.free(startTag);
-      malloc.free(endTag);
-      malloc.free(forcedMessage);
     }
-  }
+    return init(
+      vocab,
+      startTag,
+      endTag,
+      forcedMessage,
+      config.maxTokens,
+      pauseGrammarDuringReasoning,
+      grammarSampler,
+      promptTokens,
+      promptTokenCount,
+    );
+  });
 
   static _ReasoningBudgetApi load(DynamicLibrary library) {
     return _ReasoningBudgetApi(
@@ -208,7 +380,13 @@ class _ReasoningBudgetApi {
           .lookupFunction<
             _LlamaDartReasoningBudgetInitNative,
             _LlamaDartReasoningBudgetInitDart
-          >('llama_dart_sampler_init_reasoning_budget'),
+          >(_singleSymbol),
+      initMulti: library.providesSymbol(_multiSymbol)
+          ? library.lookupFunction<
+              NativeLlama_dart_sampler_init_reasoning_budget_multi,
+              DartLlama_dart_sampler_init_reasoning_budget_multi
+            >(_multiSymbol)
+          : null,
     );
   }
 }
@@ -237,6 +415,10 @@ class _SpeculativeApi {
   });
 
   factory _SpeculativeApi.direct() {
+    requireAdmittedPrimaryRuntime(
+      isWindows: false,
+      capability: 'Speculative decoding',
+    );
     final api = _SpeculativeApi(
       init: llama_dart_speculative_init,
       free: llama_dart_speculative_free,
@@ -256,6 +438,10 @@ class _SpeculativeApi {
   }
 
   factory _SpeculativeApi.windowsAsset() {
+    requireAdmittedPrimaryRuntime(
+      isWindows: true,
+      capability: 'Speculative decoding',
+    );
     final api = _SpeculativeApi(
       init: _llamadartWrapperSpeculativeInit,
       free: _llamadartWrapperSpeculativeFree,
@@ -307,6 +493,7 @@ class _SpeculativeApi {
   }
 
   static _SpeculativeApi? tryLoad(DynamicLibrary library) {
+    requireAdmittedLibrary(library, capability: 'Speculative decoding');
     try {
       return _SpeculativeApi(
         init: library
@@ -466,10 +653,15 @@ class _MtmdApi {
     DynamicLibrary library, {
     bool loadChunkEval = true,
   }) {
+    requireAdmittedLibrary(
+      library,
+      capability: 'Multimodal input',
+      identityOptional: true,
+    );
     try {
       _MtmdLogSetDart? logSet;
       _MtmdLogSetDart? helperLogSet;
-      _MtmdSupportVideoDart supportsVideo = (_) => false;
+      _MtmdSupportVideoDart supportsVideo = (_, _) => false;
       try {
         logSet = library.lookupFunction<_MtmdLogSetNative, _MtmdLogSetDart>(
           'mtmd_log_set',
@@ -482,10 +674,15 @@ class _MtmdApi {
             );
       } catch (_) {}
       try {
-        supportsVideo = library
-            .lookupFunction<_MtmdSupportVideoNative, _MtmdSupportVideoDart>(
-              'mtmd_helper_support_video',
-            );
+        final capabilities = library
+            .lookupFunction<
+              _MtmdHelperCapabilitiesNative,
+              mtmd_helper_cap Function(
+                Pointer<llama_model>,
+                Pointer<mtmd_context>,
+              )
+            >('mtmd_helper_get_capabilities');
+        supportsVideo = (model, context) => capabilities(model, context).video;
       } catch (_) {}
 
       return _MtmdApi(
@@ -1043,13 +1240,6 @@ extension _LlamaCppLibraryLoading on LlamaCppService {
     }
   }
 
-  void _tryLoadBackendModuleIfBundled(String backend) {
-    if (_backendModuleDirectory != null && !_isBackendModuleBundled(backend)) {
-      return;
-    }
-    _tryLoadBackendModule(backend);
-  }
-
   bool _isBackendModuleBundled(String backend) {
     final backendModuleDirectory = _backendModuleDirectory;
     if (backendModuleDirectory == null) {
@@ -1172,6 +1362,13 @@ extension _LlamaCppLibraryLoading on LlamaCppService {
     return 'Native text-to-speech is unavailable in this runtime bundle '
         '(missing llama_dart_tts_* ABI v$LLAMA_DART_TTS_API_VERSION symbols). '
         'Update to a compatible llamadart-native artifact.';
+  }
+
+  String _asrStreamUnavailableMessage() {
+    return 'Native live speech recognition is unavailable in this runtime '
+        'bundle (missing llama_dart_asr_stream_* ABI '
+        'v$LLAMA_DART_ASR_STREAM_API_VERSION symbols). Update to a compatible '
+        'llamadart-native artifact.';
   }
 
   List<String> _llamadartWrapperLibraryCandidates() =>

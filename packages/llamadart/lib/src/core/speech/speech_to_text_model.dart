@@ -1,5 +1,6 @@
 import '../../backends/litert_lm/litert_lm_asr_types.dart';
 import '../models/model_source.dart';
+import 'qwen_windowed_asr.dart';
 import 'speech_to_text.dart';
 
 /// A speech-recognition model: its files and the adapter that drives it.
@@ -149,7 +150,7 @@ class Qwen3AsrAdapter extends SpeechToTextPromptAdapter {
 
   @override
   String promptFor(SpeechToTextRequest request) {
-    final prompt = StringBuffer('Transcribe this audio accurately.');
+    final prompt = StringBuffer(qwen3AsrDefaultInstruction);
     final contextPrompt = request.contextPrompt?.trim();
     if (contextPrompt != null && contextPrompt.isNotEmpty) {
       prompt.write(' Context: $contextPrompt');
@@ -165,6 +166,43 @@ class Qwen3AsrAdapter extends SpeechToTextPromptAdapter {
       prefix == null ? output.trim() : output.substring(prefix.end).trim(),
     );
   }
+}
+
+/// Opt-in windowed live PCM speech recognition for Qwen3-ASR on native
+/// `llama.cpp`.
+///
+/// Re-transcribes short 2, 4, and 6 second prefixes inside a bounded 8 second
+/// (128,000-sample) ring buffer through the Qwen3-ASR prompt path. A full
+/// buffer commits at a quiet boundary (latest contiguous >= 100 ms run with
+/// RMS <= 0.01 in the final 2 seconds) or hard-cuts at 8 seconds.
+/// The first window commits after 8 s of audio plus inference. Subsequent full
+/// windows need 6.05–8 s of new audio plus inference. Finishing flushes any
+/// remaining audio. Quiet intervals with a nonempty decode may take a second
+/// inference pass on amplified audio to suppress false text. An isolated
+/// transient has limited influence on quiet classification. Later decodes of
+/// a rejected quiet window are checked again before publication. When the
+/// entire window transcript matches the default instruction or a known
+/// Portuguese variant, changing voiced speech preserves the original wording.
+/// Otherwise an audio-only decode of the original audio must corroborate it
+/// within one word edit. The extra decode can delay a partial or the final
+/// flush. Quiet or misrecognized dictation can be dropped, including whispered
+/// (even at normal levels), sung, robotic, or very low-pitched (below about
+/// 100 Hz) dictation of the exact instruction. If no final text survives, the
+/// session completes with an empty-transcript error. Other echoes can still
+/// appear.
+///
+/// Requires `SpeechToTextEngine.load` on a native platform with a loaded
+/// Qwen3-ASR model and verified `qwen3a` audio [SpeechToTextModel.projector].
+/// It accepts mono 16 kHz finite normalized float32 PCM (`pcm-f32le`) via
+/// `SpeechToTextEngine.startStream` and `SpeechToTextEngine.transcribe` /
+/// `transcribeOnce`, and rejects `SpeechToTextEngine.attach`, Web, file or
+/// encoded-byte inputs, language hints, and context prompts.
+final class Qwen3WindowedAsrAdapter extends Qwen3AsrAdapter {
+  /// Creates the opt-in windowed Qwen3-ASR adapter.
+  const Qwen3WindowedAsrAdapter();
+
+  @override
+  bool get supportsContextPrompt => false;
 }
 
 /// Dedicated LiteRT-LM ASR: a `.tflite` speech model and its tokenizer run
@@ -205,4 +243,26 @@ class LiteRtLmAsrAdapter extends SpeechToTextAdapter {
 
   @override
   String get name => 'LiteRT-LM ASR';
+}
+
+/// Native llama.cpp live PCM speech recognition for streaming ASR models such
+/// as Voxtral Realtime and LFM3-Audio.
+///
+/// Requires a native platform, a GGUF model and its matching multimodal audio
+/// [SpeechToTextModel.projector], and `SpeechToTextEngine.load` (with no
+/// [SpeechToTextModel.tokenizer]). It accepts mono 16 kHz finite normalized
+/// float32 PCM (`pcm-f32le`) via `SpeechToTextEngine.startStream` and
+/// `SpeechToTextEngine.transcribe` / `transcribeOnce`, and rejects file or
+/// encoded-byte inputs, language hints, and context prompts.
+///
+/// Prompted-chunk models (such as LFM3-Audio) require an actual per-sequence
+/// context capacity of at least 2,048 tokens; token-delay models (such as
+/// Voxtral Realtime) run within a finite context window and 4,096 tokens is
+/// recommended for roughly five minutes of audio.
+final class LlamaCppLiveAsrAdapter extends SpeechToTextAdapter {
+  /// Creates a llama.cpp live ASR adapter.
+  const LlamaCppLiveAsrAdapter();
+
+  @override
+  String get name => 'llama.cpp live ASR';
 }

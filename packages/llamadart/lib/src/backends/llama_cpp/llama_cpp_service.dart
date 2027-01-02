@@ -10,9 +10,11 @@ import 'package:path/path.dart' as path;
 
 import '../backend.dart';
 import '../isolate_shutdown_releases.dart';
+import '../linux_vulkan_probe_io.dart';
 import '../windows_runtime_libraries.dart';
 import '../../core/decision/decision_decoder.dart';
 import '../../core/exceptions.dart';
+import '../../core/image/image_model_classifier.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/chat_role.dart';
@@ -31,6 +33,8 @@ import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/next_token_scores.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/template/chat_template_engine.dart';
+import '../../core/template/resolved_thinking_budget.dart';
+import '../../core/template/tool_call_grammar_utils.dart';
 import '../../hook/native_release_pins.dart';
 import '../../platform/io/ios_simulator.dart';
 import 'build_identity.dart';
@@ -38,10 +42,14 @@ import 'decision_head.dart';
 import 'exit_teardown_api.dart';
 import 'ggml_graph_api.dart';
 import 'gpu_device_placement.dart';
+import 'gpu_memory_fit.dart';
+import 'native_gpu_memory_fit.dart';
 import 'lazy_grammar_triggers.dart';
 import 'load_device_selection.dart';
 import 'reranking_classifier.dart';
 import 'load_param_helpers.dart';
+import 'sampled_token_validation.dart';
+import 'runtime_admission.dart';
 import 'safetensors.dart';
 import 'stop_sequence_buffer.dart';
 import 'token_batch.dart';
@@ -52,9 +60,9 @@ import 'mtmd_chunk_eval.dart';
 import 'native_barrier_api.dart';
 import 'native_library_candidates.dart';
 import 'native_owner_api.dart';
-import 'sampled_token_validation.dart';
 import 'vulkan_device_probe.dart';
 
+part 'asr_stream_service.dart';
 part 'library_loading.dart';
 part 'multimodal_embedding.dart';
 part 'native_signatures.dart';
@@ -104,18 +112,49 @@ const String _draftBlockRequirement =
     'for llama.cpp draft-dflash and draft-dspark, which decode a whole draft '
     'block in one micro-batch.';
 
+/// What a GPU memory fit decided for one model load.
+class _GpuMemoryFitLoad {
+  const _GpuMemoryFitLoad({
+    required this.report,
+    required this.loadsOnCpu,
+    required this.gpuLayers,
+    required this.fittedContextSize,
+    required this.measuredBatchSize,
+    required this.measuredMicroBatchSize,
+    required this.tensorSplit,
+    required this.tensorBufferOverrides,
+  });
+
+  final GpuMemoryFitReport report;
+  final bool loadsOnCpu;
+
+  /// The fitted layer count when it is below the model's, else `null`.
+  final int? gpuLayers;
+
+  /// The fitted context when it replaces the trained one, else `null`.
+  final int? fittedContextSize;
+  final int measuredBatchSize;
+  final int measuredMicroBatchSize;
+  final Pointer<Float> tensorSplit;
+  final Pointer<llama_model_tensor_buft_override> tensorBufferOverrides;
+}
+
 class _LlamaCppThinkingBudgetConfig {
   const _LlamaCppThinkingBudgetConfig({
     required this.maxTokens,
     required this.startTag,
     required this.endTag,
     required this.forcedMessage,
+    this.naturalEndTags,
+    this.grammarReplayEndIndex,
   });
 
   final int maxTokens;
   final String startTag;
   final String endTag;
   final String forcedMessage;
+  final List<String>? naturalEndTags;
+  final int? grammarReplayEndIndex;
 }
 
 class _LlamaCppSpeculativeConfig {
@@ -253,14 +292,17 @@ class LlamaCppService {
   /// [ComputeDevice.gpu] load checks for a backend, the calls that create,
   /// free and run models and contexts, the ggml calls of decision heads, the
   /// calls that allocate and free per-request token batches and prepared
-  /// embedding resources, the read of the Vulkan device facts, the registered
-  /// ggml devices a load selects from, the devices the registry of an
-  /// explicit GPU backend lists, the probe of whether a device's
+  /// embedding resources, the Linux Vulkan loader availability check and Vulkan
+  /// device facts, the registered ggml devices a load selects from, the devices
+  /// the registry of an explicit GPU backend lists, the probe of whether a
+  /// device's
   /// backend has row split buffer types, the allocator of the model paths,
   /// tensor splits and tensor buffer overrides [loadModel] and draft model
   /// loads pass to llama.cpp, and the allocator
   /// of each context's token batch, whose blocks `malloc`'s free must be able
-  /// to free: an isolate exit frees a batch still held with it.
+  /// to free: an isolate exit frees a batch still held with it, the operating
+  /// system that decides whether [ModelParams.gpuMemoryFit] applies, and the
+  /// native call that fits a load.
   LlamaCppService({
     void Function()? backendInit,
     Abi? abi,
@@ -280,14 +322,18 @@ class LlamaCppService {
     void Function(Pointer<mtmd_bitmap>)? embeddingBitmapFree,
     void Function(Pointer<llama_batch_ext>)? embeddingBatchFree,
     VulkanDeviceProbe Function()? vulkanDeviceProbe,
+    String? Function()? linuxVulkanProbe,
     List<GgmlDeviceEntry> Function()? registeredDevices,
     List<ggml_backend_dev_t>? Function(GpuBackend backend)? backendDevices,
     bool Function(GgmlDeviceEntry device)? splitBufferTypeProbe,
     Allocator modelLoadAllocator = malloc,
     Allocator contextBatchAllocator = malloc,
+    String? operatingSystem,
+    GpuMemoryFitRunner? Function()? gpuMemoryFitRunner,
     String? Function()? buildIdentity,
     String? Function(Pointer<llama_model> model)? modelArchitecture,
     String? Function()? ggmlVersion,
+    Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
   }) : _backendInit = backendInit ?? (() => llama_backend_init()),
        _abi = abi ?? Abi.current(),
        _isWindows = isWindows ?? Platform.isWindows,
@@ -305,14 +351,20 @@ class LlamaCppService {
        _embeddingBitmapFree = embeddingBitmapFree,
        _embeddingBatchFree = embeddingBatchFree,
        _vulkanDeviceProbeOverride = vulkanDeviceProbe,
+       _linuxVulkanProbeOverride = linuxVulkanProbe,
        _registeredDevicesOverride = registeredDevices,
        _backendDevicesOverride = backendDevices,
        _splitBufferTypeProbeOverride = splitBufferTypeProbe,
        _modelLoadAllocator = modelLoadAllocator,
        _contextBatchAllocator = contextBatchAllocator,
+       _operatingSystem = operatingSystem ?? Platform.operatingSystem,
+       _gpuMemoryFitRunnerOverride = gpuMemoryFitRunner,
        _readBuildIdentity = buildIdentity,
        _modelArchitectureOverride = modelArchitecture,
-       _readGgmlVersion = ggmlVersion;
+       _readGgmlVersion = ggmlVersion,
+       _asrStreamApi = asrStreamSymbolLookup == null
+           ? null
+           : _AsrStreamApi.tryLoad(asrStreamSymbolLookup);
 
   NativeWorkerOwner? _nativeOwner;
 
@@ -413,6 +465,7 @@ class LlamaCppService {
   final void Function(Pointer<mtmd_bitmap>)? _embeddingBitmapFree;
   final void Function(Pointer<llama_batch_ext>)? _embeddingBatchFree;
   final VulkanDeviceProbe Function()? _vulkanDeviceProbeOverride;
+  final String? Function()? _linuxVulkanProbeOverride;
   late final LlamaCppObjectCalls _calls =
       _objectCallsOverride ?? _resolveObjectCalls();
 
@@ -422,10 +475,19 @@ class LlamaCppService {
   final bool Function(GgmlDeviceEntry device)? _splitBufferTypeProbeOverride;
   final Allocator _modelLoadAllocator;
   final Allocator _contextBatchAllocator;
+  final String _operatingSystem;
+  final GpuMemoryFitRunner? Function()? _gpuMemoryFitRunnerOverride;
   final String? Function()? _readBuildIdentity;
   late final String? _buildIdentity =
       (_readBuildIdentity ??
       () => readNativeBuildIdentity(isWindows: _isWindows))();
+  void _requireAdmittedRuntime(String capability) {
+    final identity = _buildIdentity;
+    if (!admitsRuntimeBuildIdentity(identity)) {
+      throw runtimeNotAdmitted(capability: capability, identity: identity);
+    }
+  }
+
   final String? Function()? _readGgmlVersion;
   late final bool _ggmlHasSmallMatmulTileFix = () {
     final version = (_readGgmlVersion ?? readGgmlVersion)();
@@ -510,7 +572,79 @@ class LlamaCppService {
   Pointer<llama_dart_tts> _activeTts = nullptr;
   bool _ttsCancelPending = false;
   int? _activeTtsContextHandle;
+  bool _asrStreamApiLookupAttempted = false;
+  _AsrStreamApi? _asrStreamApi;
+  _AsrStreamSession? _activeAsrStreamSession;
+  final Map<int, String> _mtmdProjectorPaths = {};
+  final Map<int, String?> _mtmdProjectorTypes = {};
   final StartupDiagnosticBuffer _startupDiagnostics = StartupDiagnosticBuffer();
+
+  /// Whether a live ASR session is currently open on this service.
+  bool get hasActiveAsrStream => _activeAsrStreamSession != null;
+
+  /// The model handle reserved by the active live ASR session, if any.
+  int? get activeAsrStreamModelHandle => _activeAsrStreamSession?.modelHandle;
+
+  /// The context handle reserved by the active live ASR session, if any.
+  int? get activeAsrStreamContextHandle =>
+      _activeAsrStreamSession?.contextHandle;
+
+  /// The multimodal projector handle reserved by the active live ASR session,
+  /// if any.
+  int? get activeAsrStreamMmContextHandle =>
+      _activeAsrStreamSession?.mmContextHandle;
+
+  void _ensureContextNotReservedByAsr(int contextHandle) {
+    if (_activeAsrStreamSession?.contextHandle == contextHandle) {
+      throw LlamaStateException(
+        'Context $contextHandle is reserved by an active live speech '
+        'recognition session.',
+      );
+    }
+  }
+
+  /// Returns `null` when [contextHandle] and [mmContextHandle] support live ASR,
+  /// or an actionable refusal reason otherwise.
+  Future<String?> asrStreamUnsupportedReason(
+    int contextHandle,
+    int mmContextHandle,
+  ) => _asrStreamUnsupportedReason(contextHandle, mmContextHandle);
+
+  /// Starts a live ASR session on [contextHandle] and [mmContextHandle].
+  Future<void> startAsrStream(
+    int sessionId,
+    int contextHandle,
+    int mmContextHandle,
+    int cancelFlagAddress, {
+    required void Function(String confirmedText, int acceptedSamples) onText,
+  }) => _startAsrStream(
+    sessionId,
+    contextHandle,
+    mmContextHandle,
+    cancelFlagAddress,
+    onText: onText,
+  );
+
+  /// Pushes a bounded PCM slice into the active ASR session and drains to
+  /// `NEEDS_AUDIO`.
+  Future<int> pushAsrPcm(
+    int sessionId,
+    int sampleOffset,
+    Float32List samples,
+  ) => _pushAsrPcm(sessionId, sampleOffset, samples);
+
+  /// Finishes the active ASR session, drains all remaining text, and frees
+  /// the native stream.
+  Future<({String finalText, int acceptedSamples, int consumedSamples})>
+  finishAsrStream(int sessionId, int expectedTotalSamples) =>
+      _finishAsrStream(sessionId, expectedTotalSamples);
+
+  /// Requests cancellation of the active ASR session if [sessionId] matches.
+  void cancelAsrStream([int? sessionId]) => _cancelAsrStream(sessionId);
+
+  /// Closes the active ASR session immediately when idle.
+  void closeAsrStreamIfIdle([int? sessionId]) =>
+      _closeAsrStreamIfIdle(sessionId);
 
   // --- Internal State ---
   final Map<int, _LlamaModelWrapper> _models = {};
@@ -538,6 +672,10 @@ class LlamaCppService {
   final Map<int, ModelParams> _modelLoadParams = <int, ModelParams>{};
   final Map<int, GpuDevicePlacement> _modelPlacements =
       <int, GpuDevicePlacement>{};
+  final Map<int, GpuMemoryFitReport> _modelGpuMemoryFitReports =
+      <int, GpuMemoryFitReport>{};
+  final Map<int, int> _modelFittedContextSizes = <int, int>{};
+  GpuMemoryFitReport? _activeGpuMemoryFitReport;
   final Map<String, _LlamaModelWrapper> _speculativeDraftModels =
       <String, _LlamaModelWrapper>{};
   final Map<int, Set<String>> _modelToSpeculativeDraftModelKeys =
@@ -701,10 +839,15 @@ class LlamaCppService {
   /// context-time KQV/op offload and flash-attention auto-selection stay fully
   /// enabled. We keep model layers offloaded but disable the more aggressive
   /// context compute knobs for stability.
+  ///
+  /// [placedOnVulkan] is whether the model's layers are on a Vulkan device
+  /// whatever [ModelParams.preferredBackend] asked for: a request for another
+  /// GPU backend that registered no device lands on a registered Vulkan one.
   static bool shouldUseConservativeAndroidVulkanContextConfig(
     ModelParams modelParams, {
     int? resolvedGpuLayers,
     bool isAndroid = false,
+    bool placedOnVulkan = false,
   }) {
     if (!isAndroid) {
       return false;
@@ -712,7 +855,8 @@ class LlamaCppService {
 
     final effectiveGpuLayers =
         resolvedGpuLayers ?? resolveGpuLayersForLoad(modelParams);
-    return modelParams.preferredBackend == GpuBackend.vulkan &&
+    return (placedOnVulkan ||
+            modelParams.preferredBackend == GpuBackend.vulkan) &&
         effectiveGpuLayers > 0;
   }
 
@@ -745,14 +889,16 @@ class LlamaCppService {
   /// context created with [modelParams], or `null` for the context's own
   /// micro-batch.
   ///
-  /// An Android Vulkan context gets [androidVulkanPromptMicroBatchSize]
-  /// unless [ModelParams.microBatchSize] is set or
-  /// [hasSmallMatmulTileDefect] returns false. That is called only when the
-  /// cap would otherwise apply; without it the cap applies.
+  /// An Android Vulkan context, requested or [placedOnVulkan], gets
+  /// [androidVulkanPromptMicroBatchSize] unless
+  /// [ModelParams.microBatchSize] is set or [hasSmallMatmulTileDefect]
+  /// returns false. That is called only when the cap would otherwise apply;
+  /// without it the cap applies.
   static int? resolvePromptMicroBatchLimit(
     ModelParams modelParams, {
     int? resolvedGpuLayers,
     bool isAndroid = false,
+    bool placedOnVulkan = false,
     bool Function()? hasSmallMatmulTileDefect,
   }) {
     // A speed default: on a Pixel 9 Pro (Mali-G715, subgroup 16), 8-token
@@ -767,6 +913,7 @@ class LlamaCppService {
           modelParams,
           resolvedGpuLayers: resolvedGpuLayers,
           isAndroid: isAndroid,
+          placedOnVulkan: placedOnVulkan,
         ) ||
         hasSmallMatmulTileDefect?.call() == false) {
       return null;
@@ -1644,6 +1791,7 @@ class LlamaCppService {
         'Cannot $operation while text-to-speech is active on this context.',
       );
     }
+    _ensureContextNotReservedByAsr(contextHandle);
   }
 
   /// Loads a model from the specified [modelPath].
@@ -1651,6 +1799,10 @@ class LlamaCppService {
   /// Returns a handle to the loaded model.
   /// Throws an [Exception] if the file does not exist or fails to load.
   int loadModel(String modelPath, ModelParams modelParams) {
+    if (modelParams.gpuMemoryFit != null) {
+      modelParams.validate();
+    }
+    _requireAdmittedRuntime('Model loading');
     modelParams = resolveComputeDeviceParams(
       modelParams,
       isAndroid: _isAndroid,
@@ -1750,14 +1902,14 @@ class LlamaCppService {
       }
       rethrow;
     }
-    final mtmdUseGpu = resolveMtmdUseGpuForLoad(
+    var mtmdUseGpu = resolveMtmdUseGpuForLoad(
       modelParams,
       gpuLayers,
       modelPath: modelPath,
       isAndroid: _isAndroid,
     );
 
-    final GpuDevicePlacement? placement;
+    GpuDevicePlacement? placement;
     try {
       placement = _resolveGpuDevicePlacement(
         modelParams,
@@ -1808,6 +1960,73 @@ class LlamaCppService {
     if (cpuMoeOverrides != null) {
       mparams.tensor_buft_overrides = cpuMoeOverrides;
     }
+    GpuMemoryFitReport? fitReport;
+    _GpuMemoryFitLoad? fitLoad;
+    if (modelParams.gpuMemoryFit case final fit?) {
+      final skipReason = gpuMemoryFitSkipReason(
+        operatingSystem: _operatingSystem,
+        gpuLayers: gpuLayers,
+        noGpuDevice:
+            loadsOnNoGpu ||
+            selectsNoGpuDevice(
+              splitMode: modelParams.splitMode.llamaCppValue,
+              mainGpu: modelParams.mainGpu,
+            ),
+      );
+      if (skipReason != null) {
+        fitReport = GpuMemoryFitReport(
+          outcome: GpuMemoryFitOutcome.skipped,
+          reason: skipReason,
+          marginBytes: fit.marginBytes,
+        );
+      } else {
+        try {
+          fitLoad = _fitGpuMemory(
+            modelPath,
+            modelParams,
+            fit,
+            mparams,
+            gpuLayers: gpuLayers,
+          );
+        } catch (_) {
+          if (preferredDevices != null) {
+            _modelLoadAllocator.free(preferredDevices);
+          }
+          if (tensorSplit != null) {
+            _modelLoadAllocator.free(tensorSplit);
+          }
+          if (cpuMoeOverrides != null) {
+            freeTensorBufferOverrides(
+              cpuMoeOverrides,
+              allocator: _modelLoadAllocator,
+            );
+          }
+          rethrow;
+        }
+        fitReport = fitLoad.report;
+        if (fitLoad.loadsOnCpu) {
+          if (preferredDevices != null) {
+            _modelLoadAllocator.free(preferredDevices);
+          }
+          // The CPU device alone: a GPU device with 0 layers still takes
+          // compute buffers on the GPU.
+          preferredDevices = _createPreferredDeviceList(GpuBackend.cpu);
+          mparams.devices = preferredDevices ?? nullptr;
+          mparams.tensor_split = nullptr;
+          mparams.n_gpu_layers = 0;
+          placement = null;
+          gpuLayers = 0;
+          mtmdUseGpu = resolveMtmdUseGpuForLoad(
+            modelParams,
+            gpuLayers,
+            modelPath: modelPath,
+            isAndroid: _isAndroid,
+          );
+        } else {
+          gpuLayers = fitLoad.gpuLayers ?? gpuLayers;
+        }
+      }
+    }
     // Without a device list llama.cpp offloads to every registered GPU,
     // whichever backend was requested.
     final reportedBackend = preferredDevices == null
@@ -1837,6 +2056,14 @@ class LlamaCppService {
           allocator: _modelLoadAllocator,
         );
       }
+      // The override patterns are static native strings, so only the array
+      // itself is freed.
+      if (fitLoad?.tensorSplit case final split?) {
+        _modelLoadAllocator.free(split);
+      }
+      if (fitLoad?.tensorBufferOverrides case final overrides?) {
+        _modelLoadAllocator.free(overrides);
+      }
     }
 
     if (modelPtr == nullptr) {
@@ -1859,10 +2086,18 @@ class LlamaCppService {
       freeModel(handle);
       throw LlamaUnsupportedException(problem);
     }
+    if (fitLoad != null && gpuLayers > 0) {
+      if (_gpuMemoryFitBatchProblem(model, modelParams, fitLoad)
+          case final problem?) {
+        freeModel(handle);
+        throw LlamaUnsupportedException(problem);
+      }
+    }
     final resolvedBackend = _resolveBackendNameForLoad(
       requestedBackend: reportedBackend,
       resolvedGpuLayers: gpuLayers,
       forcedCpuFallback: forcedCpuFallback,
+      filteredDevices: placement == null ? vulkan.devices : null,
     );
     _modelResolvedBackends[handle] = resolvedBackend;
     _modelBackendNames[handle] = placement == null
@@ -1873,6 +2108,12 @@ class LlamaCppService {
     if (placement != null) {
       _modelPlacements[handle] = placement;
     }
+    if (fitReport != null) {
+      _modelGpuMemoryFitReports[handle] = fitReport;
+    }
+    if (fitLoad?.fittedContextSize case final fittedContextSize?) {
+      _modelFittedContextSizes[handle] = fittedContextSize;
+    }
     if (loadsOnNoGpu ||
         selectsNoGpuDevice(
           splitMode: modelParams.splitMode.llamaCppValue,
@@ -1881,6 +2122,15 @@ class LlamaCppService {
       _modelsOnNoGpu.add(handle);
     }
     _activateModelReport(handle);
+    if (fitReport != null) {
+      final message = gpuMemoryFitLogMessage(fitReport);
+      switch (fitReport.outcome) {
+        case GpuMemoryFitOutcome.reduced || GpuMemoryFitOutcome.cpu:
+          LlamaLogger.instance.warning(message);
+        case GpuMemoryFitOutcome.unchanged || GpuMemoryFitOutcome.skipped:
+          LlamaLogger.instance.info(message);
+      }
+    }
     if (vulkan.unsupported case final unsupported?) {
       LlamaLogger.instance.warning(
         vulkan.refused
@@ -1925,6 +2175,201 @@ class LlamaCppService {
     return handle;
   }
 
+  /// Asks llama.cpp how much of the load fits the free GPU memory and applies
+  /// it to [mparams].
+  ///
+  /// Throws [LlamaGpuMemoryFitException] when the fit fails or nothing fits a
+  /// [ComputeDevice.gpu] load, and [LlamaUnsupportedException] when the
+  /// runtime cannot fit. The caller frees [_GpuMemoryFitLoad.tensorSplit] and
+  /// [_GpuMemoryFitLoad.tensorBufferOverrides] after the load.
+  _GpuMemoryFitLoad _fitGpuMemory(
+    String modelPath,
+    ModelParams modelParams,
+    GpuMemoryFit fit,
+    llama_model_params mparams, {
+    required int gpuLayers,
+  }) {
+    final runner =
+        (_gpuMemoryFitRunnerOverride ?? resolveNativeGpuMemoryFitRunner)();
+    if (runner == null) {
+      throw LlamaUnsupportedException(
+        'ModelParams.gpuMemoryFit needs llama_dart_fit_params, which the '
+        'loaded llama.cpp runtime does not export. Use llamadart-native '
+        'v1.0.0 or later, or leave gpuMemoryFit unset.',
+      );
+    }
+    final allocator = _modelLoadAllocator;
+    final deviceSlots = llama_max_devices();
+    final overrideSlots = llama_max_tensor_buft_overrides();
+    final measured = _newContextParams(
+      modelParams,
+      contextSize: math.max(modelParams.contextSize, 0),
+      // With an automatic context the real batches are only known after the
+      // fit, so measure the largest they can be.
+      batchContextSize: math.max(
+        modelParams.contextSize > 0
+            ? modelParams.contextSize
+            : modelParams.batchSize,
+        ModelParams.defaultBatchSize,
+      ),
+      useFullContextDefaults: false,
+    );
+    applyContextParams(measured, modelParams);
+
+    final path = modelPath.toNativeUtf8(allocator: allocator);
+    final fitted = allocator<llama_model_params>();
+    final context = allocator<llama_context_params>();
+    final split = allocator<Float>(deviceSlots);
+    final overrides = allocator<llama_model_tensor_buft_override>(
+      overrideSlots,
+    );
+    final margins = allocator<Size>(deviceSlots);
+    var keepSplitAndOverrides = false;
+    try {
+      fitted.ref = mparams;
+      fitted.ref.n_gpu_layers = gpuMemoryFitDefaultLayers;
+      context.ref = measured;
+      for (var i = 0; i < deviceSlots; i++) {
+        split[i] = 0;
+        margins[i] = fit.marginBytes;
+      }
+      for (var i = 0; i < overrideSlots; i++) {
+        overrides[i]
+          ..pattern = nullptr
+          ..buft = nullptr;
+      }
+      final stopwatch = Stopwatch()..start();
+      final result = runner(
+        GpuMemoryFitRequest(
+          modelPath: path.cast(),
+          modelParams: fitted,
+          contextParams: context,
+          tensorSplit: split,
+          tensorBufferOverrides: overrides,
+          margins: margins,
+          deviceSlots: deviceSlots,
+          overrideSlots: overrideSlots,
+          minContextSize: fit.minContextSize ?? gpuMemoryFitKeepContext,
+        ),
+      );
+      stopwatch.stop();
+      if (result.status != GpuMemoryFitStatus.success) {
+        throw LlamaGpuMemoryFitException(
+          'Fitting the model to free GPU memory failed: '
+          '${result.error ?? result.status.name}. The model was not loaded.',
+          details: result.status.name,
+        );
+      }
+
+      final fittedLayers = fitted.ref.n_gpu_layers;
+      final fittedContext = context.ref.n_ctx;
+      final trainedContext = result.trainedContextSize;
+      final contextReduced =
+          modelParams.contextSize <= 0 &&
+          fittedContext > 0 &&
+          (trainedContext <= 0 || fittedContext < trainedContext);
+      final modelLayers = result.modelLayers;
+      final outcome = gpuMemoryFitOutcome(
+        fittedLayers: fittedLayers,
+        offloadableLayers: modelLayers,
+        contextReduced: contextReduced,
+      );
+      final partial = fittedLayers > 0 && fittedLayers < modelLayers;
+      final report = GpuMemoryFitReport(
+        outcome: outcome,
+        modelLayers: modelLayers,
+        gpuLayers: switch (outcome) {
+          GpuMemoryFitOutcome.cpu => 0,
+          _ when partial => fittedLayers,
+          _ => modelLayers,
+        },
+        contextSize: modelParams.contextSize > 0
+            ? modelParams.contextSize
+            : math.max(fittedContext, 0),
+        marginBytes: fit.marginBytes,
+        devices: result.devices,
+        elapsed: stopwatch.elapsed,
+      );
+      if (outcome == GpuMemoryFitOutcome.cpu &&
+          modelParams.device == ComputeDevice.gpu) {
+        throw LlamaGpuMemoryFitException(
+          'ComputeDevice.gpu was requested, but no layer of the model fits '
+          'the free GPU memory with a ${fit.marginBytes}-byte margin. The '
+          'model was not loaded. Use ComputeDevice.auto to load it on the '
+          'CPU, free GPU memory, or lower gpuMemoryFit.marginBytes.',
+          report: report,
+        );
+      }
+      if (partial) {
+        mparams.n_gpu_layers = fittedLayers;
+      }
+      var splitSet = false;
+      for (var i = 0; i < deviceSlots; i++) {
+        splitSet = splitSet || split[i] != 0;
+      }
+      if (splitSet && outcome != GpuMemoryFitOutcome.cpu) {
+        mparams.tensor_split = split;
+      }
+      if (overrides[0].pattern != nullptr &&
+          outcome != GpuMemoryFitOutcome.cpu) {
+        mparams.tensor_buft_overrides = overrides;
+      }
+      keepSplitAndOverrides = true;
+      return _GpuMemoryFitLoad(
+        report: report,
+        loadsOnCpu: outcome == GpuMemoryFitOutcome.cpu,
+        gpuLayers: partial ? fittedLayers : null,
+        fittedContextSize: contextReduced ? fittedContext : null,
+        measuredBatchSize: measured.n_batch,
+        measuredMicroBatchSize: measured.n_ubatch,
+        tensorSplit: split,
+        tensorBufferOverrides: overrides,
+      );
+    } finally {
+      allocator.free(path);
+      allocator.free(fitted);
+      allocator.free(context);
+      allocator.free(margins);
+      if (!keepSplitAndOverrides) {
+        allocator.free(split);
+        allocator.free(overrides);
+      }
+    }
+  }
+
+  /// The message of the exception for a model whose context [createContext]
+  /// would batch larger than the fit measured, or `null` when it does not.
+  ///
+  /// llama.cpp sizes an encoder-only model's batches to its whole context, but
+  /// the fit runs before the model is read.
+  String? _gpuMemoryFitBatchProblem(
+    _LlamaModelWrapper model,
+    ModelParams modelParams,
+    _GpuMemoryFitLoad fitLoad,
+  ) {
+    if (!llama_model_has_encoder(model.pointer) ||
+        llama_model_has_decoder(model.pointer)) {
+      return null;
+    }
+    final real = resolveContextBatchSizes(
+      modelParams,
+      fitLoad.fittedContextSize ??
+          (modelParams.contextSize > 0
+              ? modelParams.contextSize
+              : llama_model_n_ctx_train(model.pointer)),
+      useFullContextDefaults: true,
+    );
+    if (real.batchSize <= fitLoad.measuredBatchSize &&
+        real.microBatchSize <= fitLoad.measuredMicroBatchSize) {
+      return null;
+    }
+    return 'ModelParams.gpuMemoryFit measured batch sizes of '
+        '${fitLoad.measuredBatchSize} and ${fitLoad.measuredMicroBatchSize}, '
+        'but this encoder-only model batches its whole context '
+        '(${real.batchSize} and ${real.microBatchSize}), which the fit did '
+        'not count. Set ModelParams.batchSize and microBatchSize explicitly.';
+  }
+
   void _activateModelReport(int handle) {
     final params = _modelLoadParams[handle]!;
     final noGpu = selectsNoGpuDevice(
@@ -1939,6 +2384,7 @@ class LlamaCppService {
     _activeResolvedGpuLayers = noGpu || _modelsOnNoGpu.contains(handle)
         ? 0
         : _modelResolvedGpuLayers[handle]!;
+    _activeGpuMemoryFitReport = _modelGpuMemoryFitReports[handle];
   }
 
   /// What a load on [backend] with [gpuLayers] layers does about Vulkan
@@ -2396,6 +2842,7 @@ class LlamaCppService {
 
     _prepareBackendsForModelLoad(draftBackend);
 
+    _requireAdmittedRuntime('Draft model loading');
     final mparams = llama_model_default_params();
     var preferredDevices = _createPreferredDeviceList(draftBackend);
     // The target load already decided whether the GPU is usable; a draft
@@ -2497,9 +2944,16 @@ class LlamaCppService {
     required GpuBackend requestedBackend,
     required int resolvedGpuLayers,
     required bool forcedCpuFallback,
+    List<GgmlDeviceEntry>? filteredDevices,
   }) {
     if (forcedCpuFallback || resolvedGpuLayers <= 0) {
       return _backendDisplayName('cpu');
+    }
+    // Filtering can install a Vulkan list for a different backend request.
+    // Android context and prompt defaults depend on the resulting placement.
+    if (_isAndroid &&
+        (filteredDevices?.any((device) => device.isVulkan) ?? false)) {
+      return _backendDisplayName('vulkan');
     }
 
     final backendInfo = getBackendInfo().join(', ');
@@ -2606,64 +3060,130 @@ class LlamaCppService {
     }
   }
 
-  void _prepareBackendsForModelLoad(GpuBackend preferredBackend) {
+  void _tryLoadBackendModuleIfBundled(
+    String backend, {
+    String? operatingSystem,
+    String? Function()? linuxVulkanProbe,
+    bool Function(String backend)? loadBackendModule,
+  }) {
+    if (_backendModuleDirectory != null && !_isBackendModuleBundled(backend)) {
+      return;
+    }
+    if (backend == 'vulkan') {
+      final reason = _linuxVulkanUnavailableReason(
+        operatingSystem: operatingSystem,
+        probe: linuxVulkanProbe,
+      );
+      if (reason != null) {
+        _recordStartupDiagnostic('Skipping the Vulkan backend: $reason');
+        return;
+      }
+    }
+    (loadBackendModule ?? _tryLoadBackendModule)(backend);
+  }
+
+  String? _linuxVulkanUnavailableReason({
+    String? operatingSystem,
+    String? Function()? probe,
+  }) {
+    if ((operatingSystem ?? Platform.operatingSystem) != 'linux') return null;
+    return (probe ??
+        _linuxVulkanProbeOverride ??
+        probeLinuxVulkanUnavailableReason)();
+  }
+
+  void _prepareBackendsForModelLoad(
+    GpuBackend preferredBackend, {
+    String? operatingSystem,
+    String? Function()? linuxVulkanProbe,
+    bool Function(String? directory)? loadAllBackends,
+    void Function(String backend)? loadBackendModule,
+  }) {
+    final os = operatingSystem ?? Platform.operatingSystem;
+    final loadModule = loadBackendModule ?? _tryLoadBackendModuleIfBundled;
+    final loadAll =
+        loadAllBackends ??
+        (String? directory) => directory == null
+            ? _tryLoadAllBackendsBestEffort()
+            : _tryLoadAllBackendsFromPathBestEffort(directory);
     // Apple bundles are consolidated into a single native library and do not
     // ship separate ggml backend modules.
-    if ((Platform.isMacOS || Platform.isIOS) &&
-        _backendModuleDirectory == null) {
+    if ((os == 'macos' || os == 'ios') && _backendModuleDirectory == null) {
       return;
     }
     final backendModuleDirectory = _backendModuleDirectory;
+    if (os == 'linux' &&
+        (preferredBackend == GpuBackend.auto ||
+            preferredBackend == GpuBackend.vulkan)) {
+      final reason = _linuxVulkanUnavailableReason(
+        operatingSystem: os,
+        probe: linuxVulkanProbe,
+      );
+      if (reason != null) {
+        if (preferredBackend == GpuBackend.vulkan) {
+          throw LlamaUnsupportedException(
+            'Cannot initialize the Linux Vulkan backend: $reason '
+            'Use GpuBackend.auto to keep other available backends, or '
+            'GpuBackend.cpu for CPU-only inference.',
+          );
+        }
+        // Loading all modules can abort inside ggml-vulkan before Dart can
+        // handle a missing ICD, notably when Flutter supplies the unwinder.
+        _recordStartupDiagnostic('Skipping the Vulkan backend: $reason');
+        for (final backend in ['cpu', 'blas', 'cuda', 'hip', 'opencl']) {
+          loadModule(backend);
+        }
+        return;
+      }
+    }
 
     switch (preferredBackend) {
       case GpuBackend.auto:
-        final loadedAll = backendModuleDirectory == null
-            ? _tryLoadAllBackendsBestEffort()
-            : _tryLoadAllBackendsFromPathBestEffort(backendModuleDirectory);
+        final loadedAll = loadAll(backendModuleDirectory);
 
         if (!loadedAll) {
           // Fallback when load-all symbols are unavailable.
-          _tryLoadBackendModuleIfBundled('cpu');
+          loadModule('cpu');
         }
 
-        if (Platform.isAndroid || Platform.isLinux || Platform.isWindows) {
-          _tryLoadBackendModuleIfBundled('vulkan');
+        if (os == 'android' || os == 'linux' || os == 'windows') {
+          loadModule('vulkan');
         }
-        if (Platform.isLinux || Platform.isWindows) {
-          _tryLoadBackendModuleIfBundled('blas');
-          _tryLoadBackendModuleIfBundled('cuda');
+        if (os == 'linux' || os == 'windows') {
+          loadModule('blas');
+          loadModule('cuda');
         }
-        if (Platform.isLinux) {
-          _tryLoadBackendModuleIfBundled('hip');
+        if (os == 'linux') {
+          loadModule('hip');
         }
         return;
       case GpuBackend.cpu:
         // Explicit CPU mode must not initialize optional GPU backends.
-        _tryLoadBackendModuleIfBundled('cpu');
+        loadModule('cpu');
         return;
       case GpuBackend.vulkan:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('vulkan');
+        loadModule('cpu');
+        loadModule('vulkan');
         return;
       case GpuBackend.metal:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('metal');
+        loadModule('cpu');
+        loadModule('metal');
         return;
       case GpuBackend.cuda:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('cuda');
+        loadModule('cpu');
+        loadModule('cuda');
         return;
       case GpuBackend.blas:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('blas');
+        loadModule('cpu');
+        loadModule('blas');
         return;
       case GpuBackend.opencl:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('opencl');
+        loadModule('cpu');
+        loadModule('opencl');
         return;
       case GpuBackend.hip:
-        _tryLoadBackendModuleIfBundled('cpu');
-        _tryLoadBackendModuleIfBundled('hip');
+        loadModule('cpu');
+        loadModule('hip');
         return;
     }
   }
@@ -3391,29 +3911,30 @@ class LlamaCppService {
   }
 
   _ReasoningBudgetApi _resolveReasoningBudgetApi({
+    bool requireMultiEnd = false,
     List<String>? candidates,
     DynamicLibrary Function(String)? open,
   }) {
     final cached = _reasoningBudgetApi;
     if (cached != null) {
-      return cached;
+      return cached.requireMultiEnd(requireMultiEnd);
     }
 
     if (_reasoningBudgetApiLookupAttempted) {
-      throw LlamaUnsupportedException(_reasoningBudgetUnavailableMessage());
+      throw LlamaUnsupportedException(
+        _reasoningBudgetUnavailableMessage(requireMultiEnd: requireMultiEnd),
+      );
     }
     _reasoningBudgetApiLookupAttempted = true;
 
     for (final candidate
         in candidates ?? _llamadartWrapperLibraryCandidates()) {
       var stage = 'open';
+      final _ReasoningBudgetApi api;
       try {
         final library = (open ?? _openWrapperLibrary)(candidate);
         stage = 'lookup';
-        final api = _ReasoningBudgetApi.load(library);
-        _reasoningBudgetApi = api;
-        _reasoningBudgetLoadFailures.clear();
-        return api;
+        api = _ReasoningBudgetApi.load(library);
       } catch (error) {
         final diagnostic = stage == 'lookup'
             ? 'lookup: required export unavailable'
@@ -3423,17 +3944,26 @@ class LlamaCppService {
           (count) => count + 1,
           ifAbsent: () => 1,
         );
+        continue;
       }
+      _reasoningBudgetApi = api;
+      _reasoningBudgetLoadFailures.clear();
+      return api.requireMultiEnd(requireMultiEnd);
     }
 
-    throw LlamaUnsupportedException(_reasoningBudgetUnavailableMessage());
+    throw LlamaUnsupportedException(
+      _reasoningBudgetUnavailableMessage(requireMultiEnd: requireMultiEnd),
+    );
   }
 
-  String _reasoningBudgetUnavailableMessage() {
+  String _reasoningBudgetUnavailableMessage({bool requireMultiEnd = false}) {
+    final requirement = requireMultiEnd
+        ? '${_ReasoningBudgetApi._multiEndRequirement} '
+        : '';
     return 'llama.cpp thinking-budget control is unavailable in this native '
         'runtime bundle (could not resolve '
         'llama_dart_sampler_init_reasoning_budget). '
-        'Use the package-pinned reasoning-budget wrapper and ensure its sibling '
+        '${requirement}Use the package-pinned reasoning-budget wrapper and ensure its sibling '
         'DLLs and Microsoft runtime dependencies can load. '
         'loaderDiagnostics=['
         '${_reasoningBudgetLoadFailures.entries.map((entry) => '${entry.key} '
@@ -3477,6 +4007,8 @@ class LlamaCppService {
         final direct = _SpeculativeApi.direct();
         _speculativeApi = direct;
         return direct;
+      } on LlamaUnsupportedException {
+        rethrow;
       } catch (_) {}
     }
 
@@ -3485,6 +4017,8 @@ class LlamaCppService {
         final asset = _SpeculativeApi.windowsAsset();
         _speculativeApi = asset;
         return asset;
+      } on LlamaUnsupportedException {
+        rethrow;
       } catch (_) {}
     }
 
@@ -3497,6 +4031,8 @@ class LlamaCppService {
           _speculativeApi = api;
           return api;
         }
+      } on LlamaUnsupportedException {
+        rethrow;
       } catch (_) {
         continue;
       }
@@ -3505,7 +4041,11 @@ class LlamaCppService {
     throw LlamaUnsupportedException(_speculativeUnavailableMessage());
   }
 
-  _TtsApi _resolveTtsApi() {
+  _TtsApi _resolveTtsApi({
+    List<String>? candidates,
+    DynamicLibrary Function(String)? open,
+    Pointer<NativeType> Function(String)? assetSymbol,
+  }) {
     final cached = _ttsApi;
     if (cached != null) {
       return cached;
@@ -3514,20 +4054,173 @@ class LlamaCppService {
       throw LlamaUnsupportedException(_ttsUnavailableMessage());
     }
     _ttsApiLookupAttempted = true;
+    _requireAdmittedRuntime('Text-to-speech');
 
-    for (final candidate in _llamadartWrapperLibraryCandidates()) {
+    // Code asset URIs are identifiers for @Native, not dlopen file names.
+    final direct = _TtsApi.tryLoad(
+      assetSymbol ?? (name) => _ttsAssetSymbol(name, isWindows: _isWindows),
+    );
+    if (direct != null) {
+      _ttsApi = direct;
+      return direct;
+    }
+
+    for (final candidate
+        in candidates ?? _llamadartWrapperLibraryCandidates()) {
       try {
-        final library = _openWrapperLibrary(candidate);
-        final api = _TtsApi.tryLoad(library);
+        final library = (open ?? _openWrapperLibrary)(candidate);
+        requireAdmittedLibrary(library, capability: 'Text-to-speech');
+        final api = _TtsApi.tryLoad(library.lookup);
         if (api != null) {
           _ttsApi = api;
           return api;
         }
+      } on LlamaUnsupportedException {
+        rethrow;
       } catch (_) {
         continue;
       }
     }
     throw LlamaUnsupportedException(_ttsUnavailableMessage());
+  }
+
+  /// Probes an ASR symbol lookup function for unit tests and returns its
+  /// accepted mode mask, or `null` when exports are missing or ABI mismatches.
+  static int? tryLoadAsrStreamApiModesForTest(
+    Pointer<NativeType> Function(String) symbol,
+  ) => _AsrStreamApi.tryLoad(symbol)?.acceptedModes;
+
+  /// Resolves the ASR stream dispatch table for unit tests.
+  void resolveAsrStreamApiForTest({
+    List<String>? candidates,
+    DynamicLibrary Function(String)? open,
+    Pointer<NativeType> Function(String)? assetSymbol,
+  }) {
+    _resolveAsrStreamApi(
+      candidates: candidates,
+      open: open,
+      assetSymbol: assetSymbol,
+    );
+  }
+
+  /// Looks up a raw `@Native` ASR stream symbol address for unit tests.
+  static Pointer<NativeType> asrStreamAssetSymbolForTest(
+    String name, {
+    required bool isWindows,
+  }) => _asrStreamAssetSymbol(name, isWindows: isWindows);
+
+  /// Registers synthetic model/context/projector handles for ASR unit tests.
+  void registerAsrTestHandles({
+    required int contextHandle,
+    required int mmHandle,
+    required LlamaCppObjectCalls calls,
+    String? projectorPath,
+    String? projectorType,
+    int modelHandle = 1,
+    int modelAddress = 0x1000,
+    int contextAddress = 0x2000,
+    int mmAddress = 0x3000,
+  }) {
+    final modelWrapper = _LlamaModelWrapper(
+      Pointer<llama_model>.fromAddress(modelAddress),
+      calls,
+      vocabSize: 0,
+      suppressedTokens: const <int>[],
+    );
+    final ctxWrapper = _LlamaContextWrapper(
+      Pointer<llama_context>.fromAddress(contextAddress),
+      modelWrapper,
+      calls,
+    );
+    _models[modelHandle] = modelWrapper;
+    _contexts[contextHandle] = ctxWrapper;
+    _contextToModel[contextHandle] = modelHandle;
+    _mtmdContexts[mmHandle] = Pointer<mtmd_context>.fromAddress(mmAddress);
+    _modelToMtmd[modelHandle] = mmHandle;
+    if (projectorPath != null) {
+      _mtmdProjectorPaths[mmHandle] = projectorPath;
+    }
+    if (projectorType != null) {
+      _mtmdProjectorTypes[mmHandle] = projectorType;
+    }
+  }
+
+  /// Clears cached projector types so ASR probe tests can rewrite fixtures.
+  void clearAsrTestProjectorTypes() {
+    _mtmdProjectorTypes.clear();
+  }
+
+  /// Marks [contextHandle] as actively generating for ASR unit tests.
+  void setAsrTestContextGenerating(int contextHandle, {required bool active}) {
+    if (active) {
+      _generatingContexts[contextHandle] = 1;
+    } else {
+      _generatingContexts.remove(contextHandle);
+    }
+  }
+
+  /// Sets cached prompt token state on [contextHandle] for ASR unit tests.
+  void setAsrTestCachedPromptTokens(
+    int contextHandle,
+    List<int>? tokens, {
+    bool kvFromStateLoad = false,
+  }) {
+    final ctx = _contexts[contextHandle]!;
+    ctx.cachedPromptTokens = tokens;
+    ctx.kvFromStateLoad = kvFromStateLoad;
+  }
+
+  /// Reads cached prompt token state on [contextHandle] for ASR unit tests.
+  ({List<int>? cachedPromptTokens, bool kvFromStateLoad})
+  getAsrTestCachedPromptState(int contextHandle) {
+    final ctx = _contexts[contextHandle]!;
+    return (
+      cachedPromptTokens: ctx.cachedPromptTokens,
+      kvFromStateLoad: ctx.kvFromStateLoad,
+    );
+  }
+
+  _AsrStreamApi _resolveAsrStreamApi({
+    List<String>? candidates,
+    DynamicLibrary Function(String)? open,
+    Pointer<NativeType> Function(String)? assetSymbol,
+  }) {
+    final cached = _asrStreamApi;
+    if (cached != null) {
+      return cached;
+    }
+    if (_asrStreamApiLookupAttempted) {
+      throw LlamaUnsupportedException(_asrStreamUnavailableMessage());
+    }
+    _asrStreamApiLookupAttempted = true;
+    _requireAdmittedRuntime('Live speech recognition');
+
+    final direct = _AsrStreamApi.tryLoad(
+      assetSymbol ??
+          (name) => _asrStreamAssetSymbol(name, isWindows: _isWindows),
+    );
+    if (direct != null) {
+      _asrStreamApi = direct;
+      return direct;
+    }
+
+    for (final candidate
+        in candidates ?? _llamadartWrapperLibraryCandidates()) {
+      try {
+        final library = (open ?? _openWrapperLibrary)(candidate);
+        requireAdmittedLibrary(library, capability: 'Live speech recognition');
+        final api = _AsrStreamApi.tryLoad(library.lookup);
+        if (api != null) {
+          _asrStreamApi = api;
+          return api;
+        }
+      } on LlamaUnsupportedException {
+        rethrow;
+      } catch (_) {
+        continue;
+      }
+    }
+    throw LlamaUnsupportedException(_asrStreamUnavailableMessage());
   }
 
   DynamicLibrary _openWrapperLibrary(String candidate) {
@@ -3840,6 +4533,12 @@ class LlamaCppService {
       // Free associated multimodal context
       final mmHandle = _modelToMtmd.remove(modelHandle);
       if (mmHandle != null) {
+        if (_activeAsrStreamSession?.mmContextHandle == mmHandle) {
+          cancelAsrStream(_activeAsrStreamSession!.sessionId);
+          _closeAsrSession(_activeAsrStreamSession!);
+        }
+        _mtmdProjectorPaths.remove(mmHandle);
+        _mtmdProjectorTypes.remove(mmHandle);
         final mmCtx = _mtmdContexts.remove(mmHandle);
         if (mmCtx != null) _mtmdFree(mmCtx);
       }
@@ -3854,6 +4553,8 @@ class LlamaCppService {
     _modelsOnNoGpu.remove(modelHandle);
     _modelLoadParams.remove(modelHandle);
     _modelPlacements.remove(modelHandle);
+    _modelGpuMemoryFitReports.remove(modelHandle);
+    _modelFittedContextSizes.remove(modelHandle);
     final draftModelKeys = _modelToSpeculativeDraftModelKeys.remove(
       modelHandle,
     );
@@ -3865,6 +4566,7 @@ class LlamaCppService {
     if (_modelBackendNames.isEmpty) {
       _activeBackendName = _backendDisplayName('cpu');
       _activeResolvedGpuLayers = 0;
+      _activeGpuMemoryFitReport = null;
     } else {
       _activateModelReport(_modelBackendNames.keys.last);
     }
@@ -3902,6 +4604,7 @@ class LlamaCppService {
     if (model == null) {
       throw Exception("Invalid model handle");
     }
+    _requireAdmittedRuntime('Context creation');
     _ensureModelUsable(model);
     params = resolveComputeDeviceParams(
       params,
@@ -3929,35 +4632,20 @@ class LlamaCppService {
       );
     }
 
-    final ctxParams = llama_context_default_params();
     int nCtx = params.contextSize;
     if (nCtx <= 0) {
-      nCtx = llama_model_n_ctx_train(model.pointer);
+      nCtx =
+          _modelFittedContextSizes[modelHandle] ??
+          llama_model_n_ctx_train(model.pointer);
     }
     final hasEncoder = llama_model_has_encoder(model.pointer);
     final hasDecoder = llama_model_has_decoder(model.pointer);
-    final resolvedBatchSizes = resolveContextBatchSizes(
+    final ctxParams = _newContextParams(
       params,
-      nCtx,
+      contextSize: nCtx,
+      batchContextSize: nCtx,
       useFullContextDefaults: hasEncoder && !hasDecoder,
     );
-    final maxSeqLimit = llama_max_parallel_sequences();
-    final resolvedMaxParallelSequences = math.max(
-      1,
-      math.min(params.maxParallelSequences, maxSeqLimit),
-    );
-
-    ctxParams.n_ctx = nCtx;
-    ctxParams.n_batch = resolvedBatchSizes.batchSize;
-    ctxParams.n_ubatch = resolvedBatchSizes.microBatchSize;
-    ctxParams.n_seq_max = resolvedMaxParallelSequences;
-    ctxParams.n_rs_seq = params.speculativeRollbackTokenMax;
-    applyContextThreads(ctxParams, params, availableCores: _availableCores);
-    if (resolvedMaxParallelSequences > 1) {
-      // Keep per-sequence context at full n_ctx when multiple sequence slots
-      // are enabled so regular generation behavior is unchanged.
-      ctxParams.kv_unified = true;
-    }
 
     final resolvedModelGpuLayers = _modelsOnNoGpu.contains(modelHandle)
         ? 0
@@ -3976,6 +4664,7 @@ class LlamaCppService {
       params,
       resolvedGpuLayers: resolvedModelGpuLayers,
       isAndroid: _isAndroid,
+      placedOnVulkan: _modelUsesAndroidVulkan(modelHandle),
     )) {
       _applyConservativeAndroidVulkanContextConfig(ctxParams, modelHandle);
     }
@@ -4025,6 +4714,7 @@ class LlamaCppService {
               params,
               resolvedGpuLayers: resolvedModelGpuLayers,
               isAndroid: _isAndroid,
+              placedOnVulkan: _modelUsesAndroidVulkan(modelHandle),
               hasSmallMatmulTileDefect: _androidVulkanHasSmallMatmulTileDefect,
             ),
     );
@@ -4037,7 +4727,7 @@ class LlamaCppService {
     _holdSamplerChain(sampler);
     _samplers[handle] = sampler;
     final batch = TokenBatch.allocate(
-      resolvedBatchSizes.batchSize,
+      ctxParams.n_batch,
       1,
       allocator: _contextBatchAllocator,
     );
@@ -4049,6 +4739,44 @@ class LlamaCppService {
     _batches[handle] = batch;
 
     return handle;
+  }
+
+  /// The context parameters every context of [params] starts from, with
+  /// [contextSize] as `n_ctx` and batch sizes resolved against
+  /// [batchContextSize].
+  ///
+  /// The GPU memory fit measures the context [createContext] will create
+  /// through this, so both must not diverge.
+  llama_context_params _newContextParams(
+    ModelParams params, {
+    required int contextSize,
+    required int batchContextSize,
+    required bool useFullContextDefaults,
+  }) {
+    final ctxParams = llama_context_default_params();
+    final resolvedBatchSizes = resolveContextBatchSizes(
+      params,
+      batchContextSize,
+      useFullContextDefaults: useFullContextDefaults,
+    );
+    final maxSeqLimit = llama_max_parallel_sequences();
+    final resolvedMaxParallelSequences = math.max(
+      1,
+      math.min(params.maxParallelSequences, maxSeqLimit),
+    );
+
+    ctxParams.n_ctx = contextSize;
+    ctxParams.n_batch = resolvedBatchSizes.batchSize;
+    ctxParams.n_ubatch = resolvedBatchSizes.microBatchSize;
+    ctxParams.n_seq_max = resolvedMaxParallelSequences;
+    ctxParams.n_rs_seq = params.speculativeRollbackTokenMax;
+    applyContextThreads(ctxParams, params, availableCores: _availableCores);
+    if (resolvedMaxParallelSequences > 1) {
+      // Keep per-sequence context at full n_ctx when multiple sequence slots
+      // are enabled so regular generation behavior is unchanged.
+      ctxParams.kv_unified = true;
+    }
+    return ctxParams;
   }
 
   bool _androidVulkanHasSmallMatmulTileDefect() {
@@ -4095,6 +4823,10 @@ class LlamaCppService {
   }
 
   void _freeContext(int handle) {
+    if (_activeAsrStreamSession?.contextHandle == handle) {
+      cancelAsrStream(_activeAsrStreamSession!.sessionId);
+      _closeAsrSession(_activeAsrStreamSession!);
+    }
     _contextToModel.remove(handle);
     _activeLoras.remove(handle);
     _contextParams.remove(handle);
@@ -4191,11 +4923,14 @@ class LlamaCppService {
       );
     }
 
+    final resolved = budget is ResolvedThinkingBudget ? budget : null;
     return _LlamaCppThinkingBudgetConfig(
       maxTokens: budget.maxTokens,
       startTag: startTag,
       endTag: endTag,
       forcedMessage: budget.forcedMessage ?? '',
+      naturalEndTags: resolved?.naturalEndTags,
+      grammarReplayEndIndex: resolved?.replayEndIndexFor(params),
     );
   }
 
@@ -4879,7 +5614,9 @@ class LlamaCppService {
       );
       final reasoningBudgetApi = thinkingBudgetConfig == null
           ? null
-          : _resolveReasoningBudgetApi();
+          : _resolveReasoningBudgetApi(
+              requireMultiEnd: thinkingBudgetConfig.naturalEndTags != null,
+            );
       // 1. Reset Context
       ctx = _resetContext(
         contextHandle,
@@ -6202,7 +6939,7 @@ class LlamaCppService {
       return false;
     }
 
-    final bosPtr = llama_token_get_text(vocab, bos);
+    final bosPtr = llama_vocab_get_text(vocab, bos);
     if (bosPtr == nullptr) {
       return false;
     }
@@ -6664,21 +7401,37 @@ class LlamaCppService {
         _freeSamplerChain(sampler);
         throw StateError('Missing llama.cpp reasoning-budget sampler API.');
       }
-      final budgetSampler = api.initSampler(
-        vocab: vocab,
-        config: thinkingBudgetConfig,
-        pauseGrammarDuringReasoning: grammarSampler != nullptr,
-        grammarSampler: grammarSampler,
-        promptTokens: tokensPtr,
-        promptTokenCount: promptTokenCount,
-      );
+      final Pointer<llama_sampler> budgetSampler;
+      try {
+        budgetSampler = api.initSampler(
+          vocab: vocab,
+          config: thinkingBudgetConfig,
+          pauseGrammarDuringReasoning:
+              grammarSampler != nullptr &&
+              (useLazyGrammar ||
+                  !ToolCallGrammarUtils.keepsAppliedThroughThought(
+                    params.grammar!,
+                  )),
+          grammarSampler: grammarSampler,
+          promptTokens: tokensPtr,
+          promptTokenCount: promptTokenCount,
+        );
+      } catch (_) {
+        if (grammarSampler != nullptr) {
+          llama_sampler_free(grammarSampler);
+        }
+        _freeSamplerChain(sampler);
+        rethrow;
+      }
       if (budgetSampler == nullptr) {
         if (grammarSampler != nullptr) {
           llama_sampler_free(grammarSampler);
         }
         _freeSamplerChain(sampler);
         _calls.failures.throwIfCaught(
-          'llama_dart_sampler_init_reasoning_budget',
+          thinkingBudgetConfig.naturalEndTags == null
+              ? _ReasoningBudgetApi._singleSymbol
+              : _ReasoningBudgetApi._multiSymbol,
           LlamaInferenceException.new,
           windowsFreeOnly: [vocab],
         );
@@ -6789,8 +7542,9 @@ class LlamaCppService {
       final selectedToken = _calls.samplerSample(sampler, ctx.pointer, -1);
       sampleTick.stop();
       sampleMicros += sampleTick.elapsedMicroseconds;
-      // Never pass an invalid sampled token into get_rows / token_to_piece.
-      // This applies only to sampled text tokens, not multimodal embeddings.
+      // LocalMind: never pass an invalid sampled token into get_rows /
+      // token_to_piece. This applies only to sampled text tokens, not
+      // multimodal embeddings.
       validateSampledToken(selectedToken, llama_vocab_n_tokens(vocab));
       if (llama_vocab_is_eog(vocab, selectedToken)) {
         limit = null;
@@ -6839,15 +7593,12 @@ class LlamaCppService {
 
     final remaining = stopBuffer.finish();
     if (remaining.isNotEmpty) yield remaining;
-    if (limit != null && currentPos != 0) {
-      final probeToken = _calls.samplerSample(sampler, ctx.pointer, -1);
-      // Never pass an invalid sampled token into native EOG checks.
-      // This applies only to sampled text tokens, not multimodal embeddings.
-      validateSampledToken(probeToken, llama_vocab_n_tokens(vocab));
-      if (!llama_vocab_is_eog(vocab, probeToken)) {
-        onLimit?.call(limit);
-      }
-    } else if (limit != null) {
+    if (limit != null &&
+        (currentPos == 0 ||
+            !llama_vocab_is_eog(
+              vocab,
+              _calls.samplerSample(sampler, ctx.pointer, -1),
+            ))) {
       onLimit?.call(limit);
     }
 
@@ -6919,11 +7670,10 @@ class LlamaCppService {
       } else if (currentPos == 0) {
         return true;
       }
-      final probeToken = _calls.samplerSample(sampler, ctx.pointer, -1);
-      // Never pass an invalid sampled token into native EOG checks.
-      // This applies only to sampled text tokens, not multimodal embeddings.
-      validateSampledToken(probeToken, llama_vocab_n_tokens(vocab));
-      return !llama_vocab_is_eog(vocab, probeToken);
+      return !llama_vocab_is_eog(
+        vocab,
+        _calls.samplerSample(sampler, ctx.pointer, -1),
+      );
     }
 
     try {
@@ -6938,13 +7688,15 @@ class LlamaCppService {
         if (pendingSampledToken != null) {
           selectedToken = pendingSampledToken;
           pendingSampledToken = null;
+          validateSampledToken(selectedToken, llama_vocab_n_tokens(vocab));
         } else {
           final sampleTick = Stopwatch()..start();
           selectedToken = _calls.samplerSample(sampler, ctx.pointer, -1);
           sampleTick.stop();
           sampleMicros += sampleTick.elapsedMicroseconds;
-          // Never pass an invalid sampled token into get_rows / token_to_piece.
-          // This applies only to sampled text tokens, not multimodal embeddings.
+          // LocalMind: never pass an invalid sampled token into get_rows /
+          // token_to_piece. This applies only to sampled text tokens, not
+          // multimodal embeddings.
           validateSampledToken(selectedToken, llama_vocab_n_tokens(vocab));
           if (llama_vocab_is_eog(vocab, selectedToken)) break;
 
@@ -7523,6 +8275,7 @@ class LlamaCppService {
       throw LlamaStateException('Unknown context handle: $contextHandle');
     }
     _ensureContextUsable(contextHandle, ctx);
+    _ensureContextNotReservedByAsr(contextHandle);
     if (_generatingContexts.containsKey(contextHandle)) {
       final activity = _activeTtsContextHandle == contextHandle
           ? 'text-to-speech'
@@ -7583,6 +8336,7 @@ class LlamaCppService {
       throw LlamaStateException('Unknown context handle: $contextHandle');
     }
     _ensureContextUsable(contextHandle, ctx);
+    _ensureContextNotReservedByAsr(contextHandle);
     if (_generatingContexts.containsKey(contextHandle)) {
       final activity = _activeTtsContextHandle == contextHandle
           ? 'text-to-speech'
@@ -7752,7 +8506,57 @@ class LlamaCppService {
     }
     malloc.free(keyBuf);
     malloc.free(valBuf);
+    _addSpecialTokenText(model, metadata);
     return metadata;
+  }
+
+  // llama.cpp gives a chat template the vocabulary's BOS and EOS text
+  // (common_chat_templates_init); GGUF metadata holds only their ids.
+  void _addSpecialTokenText(
+    _LlamaModelWrapper model,
+    Map<String, String> metadata,
+  ) {
+    try {
+      _ensureModelUsable(model);
+    } on LlamaStateException {
+      return;
+    }
+    final vocab = llama_model_get_vocab(model.pointer);
+    metadata['tokenizer.ggml.bos_token'] = _specialTokenText(
+      vocab,
+      llama_vocab_bos(vocab),
+    );
+    metadata['tokenizer.ggml.eos_token'] = _specialTokenText(
+      vocab,
+      llama_vocab_eos(vocab),
+    );
+  }
+
+  String _specialTokenText(Pointer<llama_vocab> vocab, int token) {
+    if (token < 0) return '';
+    var capacity = 256;
+    var buffer = malloc<Uint8>(capacity);
+    try {
+      var n = _calls.tokenToPiece(
+        vocab,
+        token,
+        buffer.cast(),
+        capacity,
+        0,
+        true,
+      );
+      if (n < 0) {
+        malloc.free(buffer);
+        capacity = -n;
+        buffer = malloc<Uint8>(capacity);
+        n = _calls.tokenToPiece(vocab, token, buffer.cast(), capacity, 0, true);
+      }
+      return n > 0
+          ? utf8.decode(buffer.asTypedList(n), allowMalformed: true)
+          : '';
+    } finally {
+      malloc.free(buffer);
+    }
   }
 
   /// Returns model file type or quantization metadata for [modelHandle].
@@ -8082,6 +8886,15 @@ class LlamaCppService {
     return _activeBackendName;
   }
 
+  /// Returns the GPU memory fit of the active model load, or `null` when it
+  /// asked for none.
+  GpuMemoryFitReport? getGpuMemoryFitReport() {
+    if (_models.isEmpty) {
+      return null;
+    }
+    return _activeGpuMemoryFitReport;
+  }
+
   /// Returns resolved GPU layers for the active model load.
   int? getResolvedGpuLayers() {
     if (_models.isEmpty) {
@@ -8230,6 +9043,11 @@ class LlamaCppService {
 
   /// Disposes of all resources managed by the service.
   void dispose() {
+    final activeAsr = _activeAsrStreamSession;
+    if (activeAsr != null) {
+      cancelAsrStream(activeAsr.sessionId);
+      _closeAsrSession(activeAsr);
+    }
     _freeDecisionHeadsWhere((_) => true);
     for (final handle in _contexts.keys.toList()) {
       _freeContext(handle);
@@ -8239,6 +9057,8 @@ class LlamaCppService {
       _mtmdFree(m);
     }
     _mtmdContexts.clear();
+    _mtmdProjectorPaths.clear();
+    _mtmdProjectorTypes.clear();
     _modelToMtmd.clear();
     _modelToMtmdUseGpu.clear();
     for (final m in _models.values) {
@@ -8257,13 +9077,20 @@ class LlamaCppService {
     _modelsOnNoGpu.clear();
     _modelLoadParams.clear();
     _modelPlacements.clear();
+    _modelGpuMemoryFitReports.clear();
+    _modelFittedContextSizes.clear();
+    _activeGpuMemoryFitReport = null;
     _activeBackendName = _backendDisplayName('cpu');
     _activeResolvedGpuLayers = 0;
     // llama_backend_free(); // DISABLED: Prevents race conditions with other isolates
   }
 
   /// Creates a multimodal context (projector) for the model.
-  int createMultimodalContext(int modelHandle, String mmProjPath) {
+  int createMultimodalContext(
+    int modelHandle,
+    String mmProjPath, {
+    int? imageMaxTokens,
+  }) {
     final model = _models[modelHandle];
     if (model == null) {
       throw Exception("Invalid model handle");
@@ -8277,11 +9104,9 @@ class LlamaCppService {
     final mmProjPathPtr = mmProjPath.toNativeUtf8();
     Pointer<mtmd_context> mmCtx = nullptr;
     try {
-      mmCtx = _mtmdInitFromFile(
-        mmProjPathPtr.cast(),
-        model.pointer,
-        _mtmdContextParamsFor(modelHandle),
-      );
+      final params = _mtmdContextParamsFor(modelHandle);
+      if (imageMaxTokens != null) params.image_max_tokens = imageMaxTokens;
+      mmCtx = _mtmdInitFromFile(mmProjPathPtr.cast(), model.pointer, params);
     } finally {
       malloc.free(mmProjPathPtr);
     }
@@ -8298,6 +9123,8 @@ class LlamaCppService {
     final handle = _getHandle();
     _mtmdContexts[handle] = mmCtx;
     _modelToMtmd[modelHandle] = handle;
+    _mtmdProjectorPaths[handle] = mmProjPath;
+    _mtmdProjectorTypes.remove(handle);
     return handle;
   }
 
@@ -8352,6 +9179,12 @@ class LlamaCppService {
 
   /// Frees the multimodal context (projector).
   void freeMultimodalContext(int mmContextHandle) {
+    if (_activeAsrStreamSession?.mmContextHandle == mmContextHandle) {
+      cancelAsrStream(_activeAsrStreamSession!.sessionId);
+      _closeAsrSession(_activeAsrStreamSession!);
+    }
+    _mtmdProjectorPaths.remove(mmContextHandle);
+    _mtmdProjectorTypes.remove(mmContextHandle);
     final mmCtx = _mtmdContexts.remove(mmContextHandle);
     if (mmCtx != null) {
       _mtmdFree(mmCtx);
@@ -8372,6 +9205,7 @@ class LlamaCppService {
   }
 
   mtmd_context_params _mtmdContextParamsDefault() {
+    _requireAdmittedRuntime('Multimodal input');
     if (!_mtmdPrimarySymbolsUnavailable) {
       try {
         return mtmd_context_params_default();
@@ -8525,6 +9359,7 @@ class LlamaCppService {
     Pointer<mtmd_context> ctx,
     Pointer<Char> pathPtr,
   ) {
+    _requireAdmittedRuntime('Multimodal input');
     final barrier = _mtmdBarrier;
     if (barrier != null) return barrier.mtmdBitmapInitFromFile(ctx, pathPtr);
     if (!_mtmdPrimarySymbolsUnavailable) {
@@ -8560,6 +9395,7 @@ class LlamaCppService {
     Pointer<UnsignedChar> data,
     int size,
   ) {
+    _requireAdmittedRuntime('Multimodal input');
     final barrier = _mtmdBarrier;
     if (barrier != null) return barrier.mtmdBitmapInitFromBuf(ctx, data, size);
     if (!_mtmdPrimarySymbolsUnavailable) {
@@ -9286,11 +10122,11 @@ class LlamaCppService {
       return 'Video input is unavailable on $platform: the llamadart native '
           'artifacts for this platform are built without mtmd video support '
           '(upstream forces MTMD_VIDEO off when LLAMA_SUBPROCESS, which '
-          'spawns FFmpeg, is off), so mtmd_helper_support_video reports '
-          'false. Extract and send image frames instead.';
+          'spawns FFmpeg, is off), so mtmd_helper_get_capabilities reports '
+          'no video. Extract and send image frames instead.';
     }
     return 'Video input is unavailable: the loaded native mtmd runtime '
-        'reports no video support (mtmd_helper_support_video is false). On '
+        'reports no video support (mtmd_helper_get_capabilities().video is false). On '
         'the pinned $llamaCppTag macOS, Linux and Windows artifacts this means '
         'the loaded multimodal projector has no vision encoder; load a vision '
         'projector. Otherwise the runtime is an older or custom build without '
@@ -9309,10 +10145,15 @@ class LlamaCppService {
       return false;
     }
 
+    final model = _modelForMtmdContext(mmContextHandle);
+    if (model == null) {
+      return false;
+    }
+
     if (!_mtmdPrimarySymbolsUnavailable &&
         !_mtmdVideoPrimarySymbolUnavailable) {
       try {
-        return mtmd_helper_support_video(mmCtx);
+        return mtmd_helper_get_capabilities(model, mmCtx).video;
       } on ArgumentError {
         // Video helpers were added after the core mtmd surface. Do not mark
         // working vision/audio symbols unavailable when only this optional
@@ -9322,7 +10163,16 @@ class LlamaCppService {
     }
 
     final fallback = _resolveMtmdFallbackApi();
-    return fallback?.supportsVideo(mmCtx) ?? false;
+    return fallback?.supportsVideo(model, mmCtx) ?? false;
+  }
+
+  Pointer<llama_model>? _modelForMtmdContext(int mmContextHandle) {
+    for (final entry in _modelToMtmd.entries) {
+      if (entry.value == mmContextHandle) {
+        return _models[entry.key]?.pointer;
+      }
+    }
+    return null;
   }
 
   /// Reports whether the model [modelHandle] can run decision heads.
@@ -9417,6 +10267,7 @@ class LlamaCppService {
         resolvedGpuLayers: resolvedGpuLayers,
       );
 
+      _requireAdmittedRuntime('Decision head');
       final ctxParams = llama_context_default_params();
       applyDecisionContextParams(
         ctxParams,
@@ -9430,6 +10281,7 @@ class LlamaCppService {
             params,
             resolvedGpuLayers: resolvedGpuLayers,
             isAndroid: _isAndroid,
+            placedOnVulkan: _modelUsesAndroidVulkan(modelHandle),
           )) {
         _applyConservativeAndroidVulkanContextConfig(ctxParams, modelHandle);
       }
@@ -9979,6 +10831,7 @@ class LlamaCppService {
       final supportsVoice = has(
         llama_dart_tts_capability.LLAMA_DART_TTS_CAPABILITY_VOICE,
       );
+      final streamingReason = _ttsStreamingUnsupportedReason(api, model, flags);
       return BackendTextToSpeechCapabilities(
         isSupported: true,
         model: model,
@@ -9993,9 +10846,87 @@ class LlamaCppService {
         voices: supportsVoice && api.hasModelTypeOptIn
             ? _ttsVoices(api, mtmd, acceptedTypes)
             : const <String>[],
+        supportsIncrementalAudio: streamingReason == null,
+        incrementalAudioUnsupportedReason: streamingReason,
       );
     } finally {
       malloc.free(info);
+    }
+  }
+
+  static final int _ttsCapabilityStreamingPcm =
+      llama_dart_tts_capability.LLAMA_DART_TTS_CAPABILITY_STREAMING_PCM.value;
+
+  String? _ttsStreamingUnsupportedReason(
+    _TtsApi api,
+    BackendTextToSpeechModel model,
+    int capabilityFlags,
+  ) {
+    if (api.startStreaming == null) {
+      return 'Streaming text-to-speech needs `llama_dart_tts_start_streaming` '
+          'of llamadart-native v1.0.0-1 or later; this llama.cpp runtime '
+          'lacks it.';
+    }
+    if (capabilityFlags & _ttsCapabilityStreamingPcm == 0) {
+      return '${_ttsModelName(model)} decodes its audio only when synthesis '
+          'ends, so it cannot stream PCM.';
+    }
+    return null;
+  }
+
+  /// PCM from [offset] that the native task has produced so far, or null when
+  /// nothing new exists.
+  ({Float32List samples, int sampleRateHz, int channelCount})? _readTtsPcmSince(
+    _TtsApi api,
+    Pointer<llama_dart_tts> task,
+    int offset,
+  ) {
+    final outputInfo = malloc<llama_dart_tts_output_info>();
+    try {
+      outputInfo.ref.struct_size = sizeOf<llama_dart_tts_output_info>();
+      _throwForTtsStatus(
+        llama_dart_tts_status.fromValue(api.getOutputInfo(task, outputInfo)),
+        operation: 'Text-to-speech output metadata',
+        api: api,
+        task: task,
+      );
+      final sampleCount = outputInfo.ref.sample_count;
+      if (sampleCount < offset) {
+        throw LlamaTextToSpeechException(
+          'Native text-to-speech streamed PCM shrank.',
+          '$sampleCount/$offset samples',
+        );
+      }
+      final count = sampleCount - offset;
+      if (count == 0) return null;
+      final pcm = malloc<Float>(count);
+      final outputCount = malloc<Size>();
+      try {
+        _throwForTtsStatus(
+          llama_dart_tts_status.fromValue(
+            api.readPcm(task, offset, pcm, count, outputCount),
+          ),
+          operation: 'Text-to-speech PCM read',
+          api: api,
+          task: task,
+        );
+        if (outputCount.value != count) {
+          throw LlamaTextToSpeechException(
+            'Native text-to-speech returned incomplete PCM output.',
+            '${outputCount.value}/$count samples',
+          );
+        }
+        return (
+          samples: Float32List.fromList(pcm.asTypedList(count)),
+          sampleRateHz: outputInfo.ref.sample_rate,
+          channelCount: outputInfo.ref.channels,
+        );
+      } finally {
+        malloc.free(pcm);
+        malloc.free(outputCount);
+      }
+    } finally {
+      malloc.free(outputInfo);
     }
   }
 
@@ -10164,6 +11095,7 @@ class LlamaCppService {
     void Function(BackendTextToSpeechProgress progress)? onProgress,
   }) async {
     final context = _contexts[contextHandle];
+    _ensureContextNotReservedByAsr(contextHandle);
     if (_activeTtsContextHandle != null) {
       throw LlamaStateException('Text-to-speech synthesis is already active.');
     }
@@ -10238,6 +11170,18 @@ class LlamaCppService {
         'later; this runtime lacks it.',
       );
     }
+    final startStreaming = request.streamAudio ? api.startStreaming : null;
+    if (request.streamAudio && startStreaming == null) {
+      malloc.free(text);
+      if (language != nullptr) malloc.free(language);
+      throw LlamaUnsupportedException(
+        _ttsStreamingUnsupportedReason(
+          api,
+          BackendTextToSpeechModel.qwen3Tts,
+          _ttsCapabilityStreamingPcm,
+        )!,
+      );
+    }
     final Pointer<Utf8> voice = voiceName == null
         ? nullptr
         : voiceName.toNativeUtf8();
@@ -10272,6 +11216,7 @@ class LlamaCppService {
     Pointer<llama_dart_tts> task = nullptr;
     var framesGenerated = 0;
     var truncated = false;
+    var streamedSamples = 0;
 
     llama_set_embeddings(context.pointer, true);
     try {
@@ -10336,14 +11281,18 @@ class LlamaCppService {
 
       _throwForTtsStatus(
         llama_dart_tts_status.fromValue(
-          voice == nullptr
+          startStreaming != null
+              ? startStreaming(task, requestPointer, voice.cast())
+              : voice == nullptr
               ? api.start(task, requestPointer)
               : startWithVoice!(task, requestPointer, voice.cast()),
         ),
         operation: 'Text-to-speech startup',
         api: api,
         task: task,
-        barrierCall: voice == nullptr
+        barrierCall: startStreaming != null
+            ? 'llama_dart_tts_start_streaming'
+            : voice == nullptr
             ? 'llama_dart_tts_start'
             : 'llama_dart_tts_start_with_voice',
         context: context.pointer,
@@ -10372,6 +11321,23 @@ class LlamaCppService {
         truncated = progress.ref.truncated;
         final state = llama_dart_tts_state.fromValue(progress.ref.state);
         if (state == llama_dart_tts_state.LLAMA_DART_TTS_STATE_COMPLETED) {
+          if (startStreaming != null) {
+            final tail = _readTtsPcmSince(api, task, streamedSamples);
+            if (tail != null) {
+              streamedSamples += tail.samples.length;
+              onProgress?.call(
+                BackendTextToSpeechProgress(
+                  phase: BackendTextToSpeechPhase.generating,
+                  promptTokensRemaining: progress.ref.prompt_tokens_remaining,
+                  framesGenerated: framesGenerated,
+                  truncated: truncated,
+                  audio: tail.samples,
+                  sampleRateHz: tail.sampleRateHz,
+                  channelCount: tail.channelCount,
+                ),
+              );
+            }
+          }
           break;
         }
         if (state == llama_dart_tts_state.LLAMA_DART_TTS_STATE_CANCELLED) {
@@ -10385,6 +11351,12 @@ class LlamaCppService {
             _ttsLastError(api, task),
           );
         }
+        final audio =
+            startStreaming != null &&
+                state == llama_dart_tts_state.LLAMA_DART_TTS_STATE_GENERATING
+            ? _readTtsPcmSince(api, task, streamedSamples)
+            : null;
+        if (audio != null) streamedSamples += audio.samples.length;
         onProgress?.call(
           BackendTextToSpeechProgress(
             phase:
@@ -10395,6 +11367,9 @@ class LlamaCppService {
             promptTokensRemaining: progress.ref.prompt_tokens_remaining,
             framesGenerated: framesGenerated,
             truncated: truncated,
+            audio: audio?.samples,
+            sampleRateHz: audio?.sampleRateHz,
+            channelCount: audio?.channelCount,
           ),
         );
         await Future<void>.delayed(Duration.zero);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../core/logger/app_logger.dart';
 import '../../../core/models/enums.dart';
+import '../../../core/utils/text_truncation.dart';
 import '../../servers/data/models/server.dart';
 import 'chat_service.dart';
 import 'models/chat_parameters.dart';
@@ -17,11 +18,20 @@ class TitleGenerationService {
     required List<Message> messages,
     required ChatParameters params,
   }) async {
-    if (messages.isEmpty) return null;
+    // A title needs what was asked and answered. Tool calls and their
+    // results are left out: they are long, and a request that carries them
+    // without offering the tools can make a model answer with another call.
+    final conversation = [
+      for (final message in messages)
+        if (message.role != MessageRole.tool &&
+            (message.toolCalls?.isEmpty ?? true))
+          message,
+    ];
+    if (conversation.isEmpty) return null;
 
     final promptMessage = Message(
       id: 'title-generation-prompt',
-      conversationId: messages.first.conversationId,
+      conversationId: conversation.first.conversationId,
       role: MessageRole.user,
       content:
           'Based on the conversation above, generate a short, descriptive title for this chat. '
@@ -33,6 +43,8 @@ class TitleGenerationService {
     final titleParams = params.copyWith(
       temperature: 0.3,
       maxTokens: 32,
+      sendMaxTokens: true,
+      reasoningEnabled: params.reasoningEnabled == null ? null : false,
       systemPrompt:
           'You generate concise chat titles. Output only the title string, nothing else.',
     );
@@ -44,7 +56,7 @@ class TitleGenerationService {
       final stream = chatService.sendMessage(
         server: server,
         modelId: modelId,
-        messages: [...messages, promptMessage],
+        messages: [...conversation, promptMessage],
         params: titleParams,
       );
 
@@ -101,8 +113,7 @@ class TitleGenerationService {
   String truncateFirstMessageTitle(String content, {int maxLength = 50}) {
     final trimmed = content.trim();
     if (trimmed.isEmpty) return _defaultTitle;
-    if (trimmed.length <= maxLength) return trimmed;
-    return '${trimmed.substring(0, maxLength)}...';
+    return truncateChars(trimmed, maxLength);
   }
 
   String _parseTitle(String text) {
@@ -122,10 +133,6 @@ class TitleGenerationService {
       title = title.substring(1, title.length - 1).trim();
     }
 
-    if (title.length > 80) {
-      title = '${title.substring(0, 80).trim()}...';
-    }
-
-    return title;
+    return truncateChars(title, 80, trimRight: true);
   }
 }

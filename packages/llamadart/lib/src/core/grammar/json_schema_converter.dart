@@ -11,8 +11,31 @@ class _BuiltinRule {
 /// Whitespace rule matching llama.cpp's SPACE_RULE.
 const _spaceRule = '| " " | "\\n"{1,2} [ \\t]{0,20}';
 
+const _innerQuoteEscape = r'[\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})';
+
+/// Body of the inner-quote rule that follows [matched] marker characters.
+String _innerQuoteState(
+  int matched, {
+  required String rule,
+  required String end,
+  required String quote,
+}) {
+  const marker = JsonSchemaConverter.lfm2EndMarker;
+  final next = matched == 0 ? '' : marker[matched];
+  final advance = matched == 0 || matched + 1 == marker.length
+      ? ''
+      : '"$next" $rule-${matched + 1} | ';
+  return '$end | "<" $rule-1 | $advance'
+      '[^"\\\\<$next\\x7F\\x00-\\x1F] $rule-0 | '
+      '$_innerQuoteEscape $rule-0 | $quote';
+}
+
+String _innerQuoteAfterQuote(String rule) =>
+    r'inner-quote-run* "\"" " "* ( [^"\\<\x7F\x00-\x1F ,}\]] '
+    '$rule-0 | "<" $rule-1 | $_innerQuoteEscape $rule-0 )';
+
 /// Primitive GBNF rules matching llama.cpp's PRIMITIVE_RULES.
-const _primitiveRules = <String, _BuiltinRule>{
+final _primitiveRules = <String, _BuiltinRule>{
   'boolean': _BuiltinRule('("true" | "false") space', []),
   'decimal-part': _BuiltinRule('[0-9]{1,16}', []),
   'integral-part': _BuiltinRule('[0] | [1-9] [0-9]{0,15}', []),
@@ -45,14 +68,28 @@ const _primitiveRules = <String, _BuiltinRule>{
   // closing quote, or when `"` or `}"` follows it. Closers before other text
   // still end the string, so a model that miscounts closers is corrected
   // rather than left inside the string.
-  'inner-quote-string': _BuiltinRule(
-    r'"\"" ( char | inner-quote | inner-quote-run+ inner-quote )* inner-quote-run* "\"" space',
-    ['char', 'inner-quote', 'inner-quote-run'],
-  ),
-  'inner-quote': _BuiltinRule(
-    r'"\"" " "* ( [^"\\\x7F\x00-\x1F ,}\]] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4}) )',
-    [],
-  ),
+  //
+  // The text never holds the literal LFM2 end marker: a string that contains it
+  // would keep the grammar live after the marker. Rule `inner-quote-k` follows
+  // k matched marker characters; a quote starts over because it is not one.
+  'inner-quote-string': _BuiltinRule(r'"\"" inner-quote-0', [
+    for (var k = 0; k < JsonSchemaConverter.lfm2EndMarker.length; k++)
+      'inner-quote-$k',
+    'inner-quote-q',
+    'inner-quote-end',
+    'inner-quote-run',
+  ]),
+  for (var k = 0; k < JsonSchemaConverter.lfm2EndMarker.length; k++)
+    'inner-quote-$k': _BuiltinRule(
+      _innerQuoteState(
+        k,
+        rule: 'inner-quote',
+        end: 'inner-quote-end',
+        quote: 'inner-quote-q',
+      ),
+    ),
+  'inner-quote-q': _BuiltinRule(_innerQuoteAfterQuote('inner-quote')),
+  'inner-quote-end': _BuiltinRule(r'inner-quote-run* "\"" space', []),
   'inner-quote-run': _BuiltinRule(r'"\"" "}"?', []),
   'null': _BuiltinRule('"null" space', []),
 };
@@ -117,6 +154,24 @@ const _literalEscapes = <String, String>{
 ///
 /// Port of llama.cpp's `SchemaConverter` (json-schema-to-grammar.mjs).
 class JsonSchemaConverter {
+  /// The literal marker reserved by the LFM2 inner-quote string grammar.
+  static const String lfm2EndMarker = '<|tool_call_end|>';
+
+  /// Reuses the closed-string transitions, ending at the call-list closers
+  /// instead of a quote. The caller adds the outer end marker.
+  static Iterable<String> unclosedInnerQuoteRules() sync* {
+    for (var k = 0; k < lfm2EndMarker.length; k++) {
+      final body = _innerQuoteState(
+        k,
+        rule: 'open',
+        end: '"}}]"',
+        quote: 'open-iq',
+      );
+      yield 'open-$k ::= $body';
+    }
+    yield 'open-iq ::= ${_innerQuoteAfterQuote('open')}';
+  }
+
   /// Creates a converter; see [convert] for [innerQuoteStrings].
   JsonSchemaConverter({this.innerQuoteStrings = false});
 

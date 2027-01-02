@@ -39,6 +39,7 @@ class ToolCallGrammarUtils {
     String? idPattern,
     bool allowParallelToolCalls = true,
     bool innerQuoteStrings = false,
+    bool allowUnclosedLastString = false,
   }) {
     if (tools == null || tools.isEmpty) {
       return null;
@@ -53,10 +54,18 @@ class ToolCallGrammarUtils {
       allowParallelToolCalls: allowParallelToolCalls,
     );
 
-    final grammar = JsonSchemaConverter.convert(
+    var grammar = JsonSchemaConverter.convert(
       schema,
       innerQuoteStrings: innerQuoteStrings,
     );
+    if (allowUnclosedLastString && innerQuoteStrings && idKey == null) {
+      grammar = _withUnclosedLastString(
+        grammar,
+        toolCount: tools.length,
+        argumentsKey: argumentsKey,
+        allowParallelToolCalls: allowParallelToolCalls,
+      );
+    }
     return wrapRootGrammar(grammar, prefix: prefix, suffix: suffix);
   }
 
@@ -93,6 +102,96 @@ class ToolCallGrammarUtils {
     return wrapRootGrammar(grammar, prefix: prefix, suffix: suffix);
   }
 
+  /// Adds a root alternative for a call list that ends inside the last string
+  /// argument of a tool whose last required property is a plain string.
+  ///
+  /// The string stays open until `}}]`, so text that closes the call is
+  /// the only way to end it. The closers take no whitespace: every token
+  /// before them is one the closed string already admits, including the
+  /// reservation of the literal LFM2 end marker.
+  static String _withUnclosedLastString(
+    String grammar, {
+    required int toolCount,
+    required String argumentsKey,
+    required bool allowParallelToolCalls,
+  }) {
+    final lines = grammar.trimRight().split('\n');
+    final rules = <String, String>{
+      for (final line in lines)
+        if (line.indexOf(' ::= ') case final at when at > 0)
+          line.substring(0, at): line.substring(at + ' ::= '.length),
+    };
+    final rootIndex = lines.indexWhere((line) => line.startsWith('root ::= '));
+    if (rootIndex == -1) {
+      return grammar;
+    }
+
+    final openItems = <String>[
+      for (var i = 0; i < toolCount; i++)
+        ?_openItem(
+          rules,
+          toolCount == 1 ? 'root-item' : 'root-item-$i',
+          argumentsKey,
+        ),
+    ];
+    if (openItems.isEmpty) {
+      return grammar;
+    }
+
+    final openRule = openItems.length == 1
+        ? openItems.single
+        : openItems.join(' | ');
+    final repeated = allowParallelToolCalls ? '(root-item "," space)* ' : '';
+    lines[rootIndex] =
+        '${lines[rootIndex]} | "[" space $repeated'
+        'root-item-open';
+    return [
+      ...lines,
+      'root-item-open ::= $openRule',
+      ...JsonSchemaConverter.unclosedInnerQuoteRules(),
+      '',
+    ].join('\n');
+  }
+
+  /// The item that opens [itemRule]'s last required string, or null when that
+  /// property is not a plain inner-quote string.
+  static String? _openItem(
+    Map<String, String> rules,
+    String itemRule,
+    String argumentsKey,
+  ) {
+    final item = RegExp(
+      r'^"\{" space ([\w-]+) "," space ([\w-]+) "\}" space$',
+    ).firstMatch(rules[itemRule] ?? '');
+    final argumentsKv = item == null ? null : _splitKv(rules[item[2]!]);
+    if (item == null ||
+        argumentsKv == null ||
+        argumentsKv.head !=
+            '${_literal(_literal(argumentsKey))} space ":" space') {
+      return null;
+    }
+    final properties = RegExp(
+      r'^"\{" space ([\w-]+(?: "," space [\w-]+)*)(?: \(.*\)\?)? "\}" space$',
+    ).firstMatch(rules[argumentsKv.value] ?? '');
+    if (properties == null) return null;
+    final required = properties[1]!.split(' "," space ');
+    final last = _splitKv(rules[required.last]);
+    if (last == null || rules[last.value] != 'inner-quote-string') {
+      return null;
+    }
+    return '"{" space ${item[1]} "," space ${argumentsKv.head} "{" space '
+        '${[...required.take(required.length - 1), ''].join(' "," space ')}'
+        '${last.head} "\\"" open-0';
+  }
+
+  /// Splits a `"key" space ":" space value` rule body into its head and value.
+  static ({String head, String value})? _splitKv(String? body) {
+    final at = body?.lastIndexOf(' ') ?? -1;
+    return at < 0
+        ? null
+        : (head: body!.substring(0, at), value: body.substring(at + 1));
+  }
+
   /// Rewrites the grammar `root` rule with wrapper literals.
   static String wrapRootGrammar(
     String grammar, {
@@ -121,7 +220,7 @@ class ToolCallGrammarUtils {
   /// required because forced-open parsing treats unclosed output as
   /// reasoning. A grammar that already takes the thought is returned as is.
   static String afterForcedOpenThought(String grammar, String endTag) =>
-      grammar.contains(RegExp(r'^root ::= think-body ', multiLine: true))
+      takesForcedOpenThought(grammar)
       ? grammar
       : [
           for (final line in grammar.trimRight().split('\n'))
@@ -132,6 +231,24 @@ class ToolCallGrammarUtils {
           ...excludingRules('think-body', [endTag]),
           r'think-space ::= | " " | "\n"{1,2} [ \t]{0,20}',
         ].join('\n');
+
+  /// Whether [grammar] takes a forced-open thought itself, as
+  /// [afterForcedOpenThought] returns it. A thinking budget must leave such a
+  /// grammar applied while the model reasons: paused, it would resume in the
+  /// thought and take the answer as reasoning.
+  static bool takesForcedOpenThought(String grammar) =>
+      grammar.contains(RegExp(r'^root ::= think-body ', multiLine: true));
+
+  /// Whether a thinking budget must leave [grammar] applied while the model
+  /// reasons: it takes a forced-open thought ([takesForcedOpenThought]) or
+  /// models the thought it opens itself, as Seed-OSS's `seed-thought` does.
+  /// Paused, such a grammar would resume inside the thought and no longer
+  /// constrain the reply after the budget closes it.
+  static bool keepsAppliedThroughThought(String grammar) =>
+      takesForcedOpenThought(grammar) ||
+      grammar.contains(
+        RegExp(r'^root ::= seed-thought\??[ \n]', multiLine: true),
+      );
 
   /// Rules for [name] matching text without any of [delimiters], as
   /// llama.cpp's `gbnf_excluding_grammar` emits them. Each state is the

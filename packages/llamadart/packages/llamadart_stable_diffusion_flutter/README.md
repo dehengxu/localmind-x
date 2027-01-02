@@ -13,14 +13,14 @@ writes `MinimumOSVersion` 13.0 into it, while the library requires iOS 16.4.
 The hook reports this as an Xcode build warning, which Xcode and `xcodebuild`
 show but plain `flutter build` and `flutter run` output does not.
 
-Use the companion that shares the core's `MAJOR.MINOR`: companion `0.19.x` pairs
-with core `0.19.x`. Upgrade both together. Earlier pairings are in the
+Use the companion that shares the core's `MAJOR.MINOR`: companion `0.20.x` pairs
+with core `0.20.x`. Upgrade both together. Earlier pairings are in the
 [changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
-  llamadart: ^0.19.7
-  llamadart_stable_diffusion_flutter: ^0.19.7
+  llamadart: ^0.20.8
+  llamadart_stable_diffusion_flutter: ^0.20.8
 ```
 
 Adding the package selects the `stable_diffusion` runtime for Flutter iOS and
@@ -34,7 +34,7 @@ Flutter iOS and macOS it does so only with this package.
 This package has no runtime Dart API of its own. Import `package:llamadart`
 normally from the core package and use `ImageGenerationEngine` there.
 
-The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.3.0-3`.
+The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.4.0-1`.
 
 Apps bound for the App Store should use this package: the Apple privacy
 manifest for the stable-diffusion.cpp runtime ships inside this XCFramework,

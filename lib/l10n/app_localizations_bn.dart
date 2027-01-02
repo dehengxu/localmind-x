@@ -9,6 +9,83 @@ class AppLocalizationsBn extends AppLocalizations {
   AppLocalizationsBn([String locale = 'bn']) : super(locale);
 
   @override
+  String get setup_question => 'আপনার এআই কোথায় চলবে?';
+
+  @override
+  String get setup_phone => 'এই ডিভাইসে';
+
+  @override
+  String get setup_phone_detail =>
+      'একবার ডাউনলোড করে অফলাইনে চ্যাট করুন। অ্যাকাউন্ট লাগবে না।';
+
+  @override
+  String get setup_computer => 'আমার কম্পিউটারে';
+
+  @override
+  String get setup_cloud => 'ক্লাউড সেবায়';
+
+  @override
+  String get setup_later => 'আগে ঘুরে দেখি';
+
+  @override
+  String get setup_start => 'এআই সেট আপ করুন';
+
+  @override
+  String get setup_browse => 'সব মডেল দেখুন';
+
+  @override
+  String get setup_download => 'ডাউনলোড করে চ্যাট করুন';
+
+  @override
+  String get setup_chat => 'চ্যাট শুরু করুন';
+
+  @override
+  String get setup_connect => 'সার্ভারে যুক্ত হোন';
+
+  @override
+  String get setup_highlight_offline_title => 'ব্যক্তিগত ও অফলাইন';
+
+  @override
+  String get setup_highlight_offline_desc =>
+      'কোনো অ্যাকাউন্ট ছাড়াই সরাসরি আপনার ডিভাইসে চলে — এয়ারপ্লেন মোডেও কাজ করে।';
+
+  @override
+  String get setup_highlight_servers_title => 'যেকোনো সময় ডেস্কটপ বা ক্লাউড';
+
+  @override
+  String get setup_highlight_servers_desc =>
+      'Ollama, LM Studio, OpenRouter, Requesty বা যেকোনো OpenAI-সামঞ্জস্যপূর্ণ সার্ভারে যুক্ত হোন।';
+
+  @override
+  String get setup_highlight_multimodal_title => 'ভয়েস, ছবি ও ডকুমেন্ট';
+
+  @override
+  String get setup_highlight_multimodal_desc =>
+      'অন-ডিভাইস ভয়েসে কথা বলুন, অথবা চ্যাটে সরাসরি ছবি ও PDF সংযুক্ত করুন।';
+
+  @override
+  String get setup_highlight_tools_title => 'পার্সোনা, মেমোরি ও টুলস';
+
+  @override
+  String get setup_highlight_tools_desc =>
+      'নিজের মতো সহকারী তৈরি করুন, পছন্দ সংরক্ষণ করুন এবং MCP টুল যুক্ত করুন।';
+
+  @override
+  String get setup_highlight_background_title =>
+      'ব্যাকগ্রাউন্ডে ডাউনলোড চলতে থাকে';
+
+  @override
+  String get setup_highlight_background_desc =>
+      'ডাউনলোড চলাকালে অন্য অ্যাপ ব্যবহার করতে পারেন — নোটিফিকেশনে অগ্রগতি দেখা যাবে।';
+
+  @override
+  String get setup_notification_title => 'ডাউনলোড চালু রাখুন';
+
+  @override
+  String get setup_notification_desc =>
+      'ডাউনলোডের অগ্রগতি দেখাতে এবং অন্য অ্যাপে গেলে ব্যাকগ্রাউন্ডে মডেল ডাউনলোড চালু রাখতে LocalMind একটি নোটিফিকেশন ব্যবহার করে।';
+
+  @override
   String get app_name => 'LocalMind';
 
   @override
@@ -146,6 +223,47 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String get connection_failed =>
       'সংযোগ ব্যর্থ হয়েছে। আপনার সেটিংস পরীক্ষা করুন।';
+
+  @override
+  String get connection_failed_unreachable =>
+      'সার্ভারে পৌঁছানো যায়নি। ঠিকানা ও পোর্ট, সার্ভারটি আপনার নেটওয়ার্কে সংযোগের জন্য চালু আছে কি না (শুধু localhost-এ নয়), এবং LocalMind-এর জন্য লোকাল নেটওয়ার্ক অ্যাক্সেস অনুমোদিত কি না যাচাই করুন।';
+
+  @override
+  String get connection_failed_timeout =>
+      'সার্ভার সময়মতো সাড়া দেয়নি। ডিভাইস ও সার্ভার একই নেটওয়ার্কে বা VPN-এ আছে কি না যাচাই করুন।';
+
+  @override
+  String get connection_failed_tls =>
+      'নিরাপদ সংযোগ ব্যর্থ হয়েছে। সার্ভারের সার্টিফিকেট যাচাই করুন, অথবা HTTPS ব্যবহার না করলে http:// ব্যবহার করুন।';
+
+  @override
+  String connection_failed_unauthorized(int status) {
+    return 'সার্ভার অনুরোধ প্রত্যাখ্যান করেছে (HTTP $status)। API key যাচাই করুন।';
+  }
+
+  @override
+  String get connection_failed_not_found =>
+      'সার্ভার সাড়া দিয়েছে, তবে প্রত্যাশিত API রুটে নয়। সার্ভারের ধরন, পোর্ট ও পাথ প্রিফিক্স যাচাই করুন।';
+
+  @override
+  String connection_failed_status(int status) {
+    return 'সার্ভার HTTP $status দিয়ে সাড়া দিয়েছে।';
+  }
+
+  @override
+  String get connection_failed_missing_key =>
+      'এই প্রোভাইডারের জন্য API key দরকার।';
+
+  @override
+  String get connection_warning_lmstudio_native =>
+      'সংযুক্ত হয়েছে, তবে শুধু OpenAI-সামঞ্জস্যপূর্ণ /v1 রুট দিয়ে। চ্যাটে LM Studio-এর নিজস্ব /api/v1 রুট ব্যবহার হয়, তাই আপনার প্রক্সি সেগুলো ফরওয়ার্ড করে কি না নিশ্চিত করুন।';
+
+  @override
+  String get context_length_server_default => 'সার্ভারের ডিফল্ট';
+
+  @override
+  String get context_length_use_server_default =>
+      'সার্ভারের ডিফল্ট ব্যবহার করুন';
 
   @override
   String get save_continue => 'সংরক্ষণ করুন এবং এগিয়ে যান';
@@ -368,6 +486,33 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String get role_swap_button_enabled_desc =>
       'কোনো প্রতিক্রিয়া তৈরি না করে, ব্যবহারকারীর পরিবর্তে সহকারী ভূমিকা হিসাবে আপনার বার্তা পাঠাতে চ্যাট ইনপুটে একটি বোতাম দেখান';
+
+  @override
+  String get processing_prompt_label => 'প্রম্পট প্রক্রিয়া করা হচ্ছে…';
+
+  @override
+  String get processing_image_label => 'ছবি প্রক্রিয়া করা হচ্ছে…';
+
+  @override
+  String get generating_label => 'তৈরি করা হচ্ছে…';
+
+  @override
+  String get prompts_processed_label => 'প্রক্রিয়া করা প্রম্পট';
+
+  @override
+  String get prompt_processing_indicator_enabled =>
+      'প্রম্পট প্রক্রিয়ার সূচক দেখান';
+
+  @override
+  String get prompt_processing_indicator_enabled_desc =>
+      'চ্যাট ইনপুটের ওপরে প্রম্পট প্রক্রিয়ার অগ্রগতি এবং এই চ্যাটে প্রক্রিয়া করা প্রম্পটের সংখ্যা দেখান।';
+
+  @override
+  String get always_show_context_usage => 'Always show context usage';
+
+  @override
+  String get always_show_context_usage_desc =>
+      'Show how much of the model\'s context a chat has used from the first message. When off, the ring appears once half the context is used.';
 
   @override
   String get send_as_user_tooltip => 'ব্যবহারকারী হিসেবে পাঠান';
@@ -720,6 +865,13 @@ class AppLocalizationsBn extends AppLocalizations {
       'মূল উত্তর উপস্থিত থাকলে প্রতিক্রিয়া তৈরি সম্পূর্ণ হওয়ার পরে যুক্তির প্রক্রিয়া স্বয়ংক্রিয়ভাবে সংকুচিত করুন';
 
   @override
+  String get auto_collapse_tool_calls => 'Collapse Tool Calls';
+
+  @override
+  String get auto_collapse_tool_calls_desc =>
+      'Show the tool calls of a reply as a short list of steps. Tap a step to see its details.';
+
+  @override
   String get haptic_feedback => 'হ্যাপটিক ফিডব্যাক';
 
   @override
@@ -727,6 +879,14 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get new_chat_mcp_default => 'নতুন চ্যাটে ডিফল্ট MCP';
+
+  @override
+  String get mcp_tool_round_limit => 'Tool call limit per reply';
+
+  @override
+  String mcp_tool_round_limit_desc(int max) {
+    return 'How many rounds of tool calls a model can make in one reply, up to $max. After the last round it has to answer.';
+  }
 
   @override
   String get show_data_indicator => 'ডেটা নির্দেশক দেখান';
@@ -927,6 +1087,24 @@ class AppLocalizationsBn extends AppLocalizations {
   String get context_length_desc => 'ইতিহাসের উইন্ডো';
 
   @override
+  String get context_sliding_title => 'Context shifting';
+
+  @override
+  String get context_sliding_desc =>
+      'Drop older messages when the context fills up, keeping the system prompt and your latest message. A limit on recent messages applies to every request.';
+
+  @override
+  String get context_history_limit_label => 'Recent messages to keep';
+
+  @override
+  String get context_history_limit_auto => 'Auto';
+
+  @override
+  String context_history_limit_count(int count) {
+    return '$count msgs';
+  }
+
+  @override
   String get mcp_disabled_warning =>
       'MCP বিশ্বব্যাপী নিষ্ক্রিয় করা আছে। এই বৈশিষ্ট্যগুলো ব্যবহার করতে সেটিংসে এটি সক্ষম করুন।';
 
@@ -935,12 +1113,12 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String mcp_connection_failed(String error) {
-    return 'Couldn\'t connect: $error';
+    return 'সংযোগ করা যায়নি: $error';
   }
 
   @override
   String get mcp_tools_unsupported_runtime =>
-      'This model\'s runtime can\'t call tools yet. Switch to a Gemma (LiteRT) model or a server model to use MCP tools.';
+      'এই মডেলের রানটাইমে এখনো টুল কল করা যায় না। MCP টুল ব্যবহার করতে Gemma (LiteRT) মডেল বা সার্ভারের মডেলে বদলান।';
 
   @override
   String get auto_execute_tools => 'স্বয়ংক্রিয়ভাবে টুলস নির্বাহ করুন';
@@ -1138,6 +1316,10 @@ class AppLocalizationsBn extends AppLocalizations {
       'একটি বৈধ API Key দিয়ে Requesty-এর মাধ্যমে সংযোগ করুন এবং মডেল রাউটিংয়ের জন্য এই প্রোফাইলটি প্রস্তুত রাখুন।';
 
   @override
+  String get add_server_standard_compute_subtitle =>
+      'একটি বৈধ API Key দিয়ে Standard Compute-এর মাধ্যমে সংযোগ করুন এবং মডেল রাউটিংয়ের জন্য এই প্রোফাইলটি প্রস্তুত রাখুন।';
+
+  @override
   String get add_server_endpoint_subtitle =>
       'একটি স্থানীয় বা স্ব-হোস্ট করা এন্ডপয়েন্ট কনফিগার করুন, তারপর সংরক্ষণ করার আগে সংযোগ যাচাই করুন।';
 
@@ -1148,10 +1330,16 @@ class AppLocalizationsBn extends AppLocalizations {
   String get server_type_requesty => 'Requesty';
 
   @override
+  String get server_type_standard_compute => 'Standard Compute';
+
+  @override
   String get server_type_openrouter_sub => 'ইউনিফাইড ক্লাউড';
 
   @override
   String get server_type_requesty_sub => 'ইউনিফাইড ক্লাউড';
+
+  @override
+  String get server_type_standard_compute_sub => 'ইউনিফাইড ক্লাউড';
 
   @override
   String get ready_continue => 'এগিয়ে যাওয়ার জন্য প্রস্তুত';
@@ -1208,6 +1396,10 @@ class AppLocalizationsBn extends AppLocalizations {
   String get api_key_required_requesty => 'Requesty-এর জন্য এপিআই কি প্রয়োজন';
 
   @override
+  String get api_key_required_standard_compute =>
+      'Standard Compute-এর জন্য এপিআই কি প্রয়োজন';
+
+  @override
   String get api_key_format => 'OpenRouter API কি sk- দিয়ে শুরু হয়';
 
   @override
@@ -1225,6 +1417,9 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get api_key_hint_requesty => 'rqsty-...';
+
+  @override
+  String get api_key_hint_standard_compute => 'sk_live_...';
 
   @override
   String get api_key_hint_generic => 'প্রমাণিত সার্ভারের জন্য';
@@ -1249,34 +1444,34 @@ class AppLocalizationsBn extends AppLocalizations {
       'ডাউনলোড করার জন্য একটি মডেল চয়ন করুন।\nএটি আপনার ডিভাইসে স্থানীয়ভাবে চলবে।';
 
   @override
-  String get no_model_downloaded_title => 'No Model Downloaded';
+  String get no_model_downloaded_title => 'কোনো মডেল ডাউনলোড করা হয়নি';
 
   @override
   String get no_model_downloaded_desc =>
-      'To use on-device AI, you need to download or select at least one model. You can choose a model now, or skip and download one later in settings.';
+      'ডিভাইসে AI ব্যবহার করতে অন্তত একটি মডেল ডাউনলোড বা নির্বাচন করতে হবে। এখনই একটি মডেল বেছে নিন, অথবা আপাতত এড়িয়ে পরে সেটিংসে ডাউনলোড করুন।';
 
   @override
-  String get choose_a_model => 'Choose Model';
+  String get choose_a_model => 'মডেল বেছে নিন';
 
   @override
-  String get skip_for_now => 'Skip for Now';
+  String get skip_for_now => 'এখন এড়িয়ে যান';
 
   @override
-  String get download_in_progress_title => 'Download in Progress';
+  String get download_in_progress_title => 'ডাউনলোড চলছে';
 
   @override
   String get download_in_progress_desc =>
-      'A model is currently downloading. You can wait for it to complete or continue in the background.';
+      'একটি মডেল ডাউনলোড হচ্ছে। ডাউনলোড শেষ হওয়া পর্যন্ত অপেক্ষা করুন, অথবা ব্যাকগ্রাউন্ডে চলতে দিয়ে এগিয়ে যান।';
 
   @override
-  String get wait_for_download => 'Wait';
+  String get wait_for_download => 'অপেক্ষা করুন';
 
   @override
-  String get continue_anyway => 'Continue Anyway';
+  String get continue_anyway => 'তবুও এগিয়ে যান';
 
   @override
   String get download_model_required_hint =>
-      'At least one downloaded model is required for on-device chat.';
+      'ডিভাইসে চ্যাট করতে অন্তত একটি ডাউনলোড করা মডেল দরকার।';
 
   @override
   String get on_device_android_only =>
@@ -1417,6 +1612,9 @@ class AppLocalizationsBn extends AppLocalizations {
   String get server_type_requesty_display => 'Requesty';
 
   @override
+  String get server_type_standard_compute_display => 'Standard Compute';
+
+  @override
   String get server_type_on_device_display => 'অন-ডিভাইস (On-Device)';
 
   @override
@@ -1424,6 +1622,9 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get server_address_requesty => 'router.requesty.ai';
+
+  @override
+  String get server_address_standard_compute => 'api.stdcmpt.com';
 
   @override
   String get server_address_on_device => 'স্থানীয় ইনফারেন্স (Local Inference)';
@@ -1735,6 +1936,11 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String tts_piper_desc(String size) {
     return '২টি অভিব্যক্তিপূর্ণ ভয়েসসহ দ্রুত অফলাইন পাইপার ভয়েস।\nভয়েস প্রতি ডাউনলোড করতে $size প্রয়োজন।';
+  }
+
+  @override
+  String tts_kokoro_desc(String size) {
+    return 'Most natural offline voices with 11 English voices.\nRequires $size download.';
   }
 
   @override
@@ -2147,11 +2353,11 @@ class AppLocalizationsBn extends AppLocalizations {
   String get gguf_import_action => 'Import GGUF';
 
   @override
-  String get gguf_overview_title => 'Bring your own GGUF models';
+  String get gguf_overview_title => 'Add/import your models';
 
   @override
   String get gguf_overview_subtitle =>
-      'Import a .gguf from local storage or download one straight from Hugging Face. Imported models stay on this device and load with llama.cpp.';
+      'Import a GGUF or LiteRT model from local storage, from a URL, or search Hugging Face. Imported models stay on this device.';
 
   @override
   String get gguf_imported_count_label => 'imported';
@@ -2255,36 +2461,34 @@ class AppLocalizationsBn extends AppLocalizations {
   String get gguf_curated_models_short => 'Curated on-device models';
 
   @override
-  String get gguf_vision_projector => 'Vision Projector';
+  String get gguf_vision_projector => 'ভিশন প্রজেক্টর';
 
   @override
-  String get gguf_attach_projector => 'Attach Vision Projector';
+  String get gguf_attach_projector => 'ভিশন প্রজেক্টর যুক্ত করুন';
 
   @override
-  String get gguf_change_projector => 'Change Vision Projector';
+  String get gguf_change_projector => 'ভিশন প্রজেক্টর বদলান';
 
   @override
-  String get gguf_remove_projector => 'Remove Projector';
+  String get gguf_remove_projector => 'প্রজেক্টর সরান';
 
   @override
-  String get gguf_projector_attached =>
-      'Vision projector attached successfully';
+  String get gguf_projector_attached => 'ভিশন প্রজেক্টর সফলভাবে যুক্ত হয়েছে';
 
   @override
-  String get gguf_projector_removed => 'Vision projector removed';
+  String get gguf_projector_removed => 'ভিশন প্রজেক্টর সরানো হয়েছে';
 
   @override
   String gguf_projector_auto_detected(String name) {
-    return 'Auto-detected and linked vision projector: $name';
+    return 'স্বয়ংক্রিয়ভাবে শনাক্ত ও লিঙ্ক করা ভিশন প্রজেক্টর: $name';
   }
 
   @override
   String get gguf_is_projector_file =>
-      'The selected file is a vision projector (mmproj), not a standalone model.';
+      'নির্বাচিত ফাইলটি একটি ভিশন প্রজেক্টর (mmproj), স্বতন্ত্র মডেল নয়।';
 
   @override
-  String get gguf_projector_url_label =>
-      'Vision Projector URL (optional mmproj)';
+  String get gguf_projector_url_label => 'ভিশন প্রজেক্টরের URL (ঐচ্ছিক mmproj)';
 
   @override
   String get gguf_projector_url_hint =>
@@ -2292,7 +2496,7 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get gguf_vision_not_supported_error =>
-      'The active model does not support image attachments. Please attach a vision projector (mmproj) or select a vision-supported model.';
+      'সক্রিয় মডেলটি ছবির সংযুক্তি সমর্থন করে না। একটি ভিশন প্রজেক্টর (mmproj) যুক্ত করুন অথবা ছবি সমর্থিত মডেল বেছে নিন।';
 
   @override
   String get execute_tool_title => 'Execute Tool';
@@ -2306,6 +2510,49 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get approve => 'Approve';
+
+  @override
+  String get tool_always_accept => 'Always accept';
+
+  @override
+  String tool_always_accept_title(String tool) {
+    return 'Always accept $tool?';
+  }
+
+  @override
+  String get tool_always_accept_desc =>
+      'The tool will run without asking, in this conversation or in all of them. You can undo this in the MCP settings.';
+
+  @override
+  String tool_approval_server(String server) {
+    return 'From the MCP server $server';
+  }
+
+  @override
+  String tool_always_accept_server_only(String server) {
+    return 'It covers this tool from $server only.';
+  }
+
+  @override
+  String get tool_always_accept_this_chat => 'This conversation';
+
+  @override
+  String get tool_always_accept_all_chats => 'All conversations';
+
+  @override
+  String get tool_always_accept_back => 'Back';
+
+  @override
+  String get auto_approved_tools_all_chats => 'Tools that run without asking';
+
+  @override
+  String get auto_approved_tools_this_chat =>
+      'Tools that run without asking in this conversation';
+
+  @override
+  String auto_approved_tool_remove(String tool) {
+    return 'Ask again before running $tool';
+  }
 
   @override
   String get server_type_help =>
@@ -2335,6 +2582,10 @@ class AppLocalizationsBn extends AppLocalizations {
   @override
   String get server_authentication_required_desc_requesty =>
       'Requesty requires an API key before testing.';
+
+  @override
+  String get server_authentication_required_desc_standard_compute =>
+      'Standard Compute requires an API key before testing.';
 
   @override
   String get server_authentication_optional_desc =>
@@ -2422,7 +2673,28 @@ class AppLocalizationsBn extends AppLocalizations {
       'এই মডেলটির জন্য একটি ব্যক্তিগত নোট যোগ করুন...';
 
   @override
+  String get model_update_available => 'Update available';
+
+  @override
+  String get model_update_button => 'Update';
+
+  @override
   String get unload_models_before_load => 'লোড করার আগে মডেল আনলোড করুন';
+
+  @override
+  String get settings_allow_background_downloads =>
+      'Allow background downloads';
+
+  @override
+  String get settings_allow_background_downloads_desc =>
+      'Continue downloading models when you switch apps or lock your screen.';
+
+  @override
+  String get settings_download_over_wifi_only => 'Download over WiFi only';
+
+  @override
+  String get settings_download_over_wifi_only_desc =>
+      'Only download models when an eligible WiFi or unmetered connection is available.';
 
   @override
   String get temp_chat_keyboard_incognito =>
@@ -2725,10 +2997,21 @@ class AppLocalizationsBn extends AppLocalizations {
   String get stream_generation_time => 'তৈরি করার সময়';
 
   @override
+  String get stream_cost => 'Cost';
+
+  @override
+  String reply_cost_tooltip(String cost) {
+    return 'Estimated cost: $cost';
+  }
+
+  @override
   String get attach_image => 'ছবি সংযুক্ত করুন';
 
   @override
   String get attach_text_document => 'টেক্সট ডকুমেন্ট সংযুক্ত করুন';
+
+  @override
+  String get attach_shortcut_camera => 'ক্যামেরা';
 
   @override
   String get attach_shortcut_images => 'ফটো';
@@ -2993,6 +3276,10 @@ class AppLocalizationsBn extends AppLocalizations {
       'এই প্রদানকারীকে সংযুক্ত করার মাধ্যমে, আপনার চ্যাট বার্তা এবং ইনপুট তাদের সার্ভারে পাঠানো হবে। LocalMind আপনার কথোপকথন ট্র্যাক বা সংরক্ষণ করে না।';
 
   @override
+  String get standard_compute_disclosure =>
+      'এই প্রদানকারীকে সংযুক্ত করার মাধ্যমে, আপনার চ্যাট বার্তা এবং ইনপুট তাদের সার্ভারে পাঠানো হবে। LocalMind আপনার কথোপকথন ট্র্যাক বা সংরক্ষণ করে না।';
+
+  @override
   String get welcome_message_cloud =>
       'আপনার বার্তাগুলি আপনার সংযুক্ত প্রদানকারীর কাছে পাঠানো হয়।';
 
@@ -3138,58 +3425,57 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get file_explorer_not_found =>
-      'No file explorer found. Please make sure a file manager app is installed and enabled on your device.';
+      'কোনো ফাইল এক্সপ্লোরার পাওয়া যায়নি। আপনার ডিভাইসে ফাইল ম্যানেজার অ্যাপ ইনস্টল করা ও চালু আছে কি না নিশ্চিত করুন।';
 
   @override
   String export_data_failed(String error) {
-    return 'Failed to export backup: $error';
+    return 'ব্যাকআপ রপ্তানি করা যায়নি: $error';
   }
 
   @override
   String file_pick_failed(String error) {
-    return 'Failed to select file: $error';
+    return 'ফাইল নির্বাচন করা যায়নি: $error';
   }
 
   @override
   String image_pick_failed(String error) {
-    return 'Failed to select image: $error';
+    return 'ছবি নির্বাচন করা যায়নি: $error';
   }
 
   @override
-  String get calendar_access => 'Calendar Access';
+  String get calendar_access => 'ক্যালেন্ডার অ্যাক্সেস';
 
   @override
   String get calendar_access_desc =>
-      'Allow AI to read and create calendar events';
+      'AI-কে ক্যালেন্ডারের ইভেন্ট পড়তে ও তৈরি করতে দিন';
 
   @override
   String get calendar_permission_denied =>
-      'Calendar permission denied. Please grant calendar access in your device settings.';
+      'ক্যালেন্ডারের অনুমতি দেওয়া হয়নি। ডিভাইসের সেটিংসে ক্যালেন্ডার অ্যাক্সেস অনুমোদন করুন।';
 
   @override
-  String get location_access => 'Location Access';
+  String get location_access => 'অবস্থান অ্যাক্সেস';
 
   @override
   String get location_access_desc =>
-      'Allow AI to get your current location with place name';
+      'AI-কে স্থানের নামসহ আপনার বর্তমান অবস্থান জানতে দিন';
 
   @override
   String get location_permission_denied =>
-      'Location permission denied. Please grant location access in your device settings.';
+      'অবস্থানের অনুমতি দেওয়া হয়নি। ডিভাইসের সেটিংসে অবস্থান অ্যাক্সেস অনুমোদন করুন।';
 
   @override
-  String get builtin_ai_not_supported =>
-      'Built-in AI is not supported on this device.';
+  String get builtin_ai_not_supported => 'এই ডিভাইসে বিল্ট-ইন AI সমর্থিত নয়।';
 
   @override
   String get builtin_ai_unsupported_desc =>
-      'Your device hardware or OS does not support on-device system AI (e.g. Gemini Nano / Apple Intelligence). Please choose a downloadable model instead.';
+      'আপনার ডিভাইসের হার্ডওয়্যার বা OS ডিভাইসে চলা সিস্টেম AI (যেমন Gemini Nano / Apple Intelligence) সমর্থন করে না। এর বদলে ডাউনলোডযোগ্য মডেল বেছে নিন।';
 
   @override
-  String get builtin_ai_unsupported_chip => 'Not Supported';
+  String get builtin_ai_unsupported_chip => 'সমর্থিত নয়';
 
   @override
-  String get builtin_ai_enable => 'Enable';
+  String get builtin_ai_enable => 'চালু করুন';
 
   @override
   String get model_reasoning_default => 'মডেলের ডিফল্ট';
@@ -3267,6 +3553,29 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get default_system_prompt_hint => 'তুমি একজন সহায়ক অ্যাসিস্ট্যান্ট…';
+
+  @override
+  String get max_tokens_model_desc =>
+      'Response limit. This model has its own, and changing it here changes it for the model.';
+
+  @override
+  String get default_max_tokens => 'Default Max Tokens';
+
+  @override
+  String get default_max_tokens_desc =>
+      'The longest reply a model may write, thinking included. A chat or a model can have its own limit.';
+
+  @override
+  String get model_max_tokens_label => 'Max tokens for this model';
+
+  @override
+  String model_max_tokens_hint(int count) {
+    return 'Default ($count)';
+  }
+
+  @override
+  String get model_max_tokens_help =>
+      'Leave empty to use the default. A chat\'s own limit still wins.';
 
   @override
   String background_generation_notice(String title) {
@@ -3399,106 +3708,202 @@ class AppLocalizationsBn extends AppLocalizations {
   String get sidebar_section_app => 'অ্যাপ';
 
   @override
+  String get add_models_button => 'মডেল যোগ করুন';
+
+  @override
+  String get curated_models_title => 'বাছাই করা মডেল';
+
+  @override
+  String curated_models_count(Object count) {
+    return '$countটি মডেল';
+  }
+
+  @override
+  String get your_models_title => 'আপনার মডেল';
+
+  @override
+  String your_models_count(Object count) {
+    return '$countটি যোগ করা হয়েছে';
+  }
+
+  @override
+  String get remove_model_from_list => 'তালিকা থেকে সরান';
+
+  @override
+  String get delete_model_file_first => 'আগে মডেল ফাইল মুছুন';
+
+  @override
+  String get add_model_title => 'মডেল যোগ করুন';
+
+  @override
+  String get add_model_gguf_tab => 'GGUF';
+
+  @override
+  String get add_model_litert_tab => 'LiteRT';
+
+  @override
+  String get add_model_gguf_url_label => 'Hugging Face GGUF URL';
+
+  @override
+  String get add_model_litert_url_label => 'Hugging Face LiteRT URL';
+
+  @override
+  String get add_model_add_from_url => 'URL থেকে যোগ করুন';
+
+  @override
+  String get add_model_pick_local_file => 'স্থানীয় ফাইল বেছে নিন';
+
+  @override
+  String get add_model_search_gguf => 'GGUF মডেল খুঁজুন';
+
+  @override
+  String get add_model_search_litert => 'LiteRT মডেল খুঁজুন';
+
+  @override
+  String get add_model_searching => 'খোঁজা হচ্ছে...';
+
+  @override
+  String get add_model_search => 'খুঁজুন';
+
+  @override
+  String get add_model_loading_files => 'ফাইল লোড হচ্ছে...';
+
+  @override
+  String get add_model_cancel => 'বাতিল';
+
+  @override
+  String add_model_files_in(Object repo) {
+    return '$repo-এর ফাইল';
+  }
+
+  @override
+  String get add_model_no_gguf_files => 'কোনো GGUF ফাইল পাওয়া যায়নি।';
+
+  @override
+  String get add_model_no_litert_files => 'কোনো LiteRT ফাইল পাওয়া যায়নি।';
+
+  @override
+  String get add_model_added => 'যোগ করা হয়েছে';
+
+  @override
+  String get add_model_add => 'যোগ করুন';
+
+  @override
+  String get add_model_gguf_added => 'GGUF মডেল যোগ করা হয়েছে';
+
+  @override
+  String get add_model_litert_added => 'LiteRT মডেল যোগ করা হয়েছে';
+
+  @override
+  String add_model_file_added(Object name) {
+    return '$name যোগ করা হয়েছে';
+  }
+
+  @override
+  String get add_model_already_added => 'মডেলটি আগেই যোগ করা হয়েছে';
+
+  @override
   String get model_still_stopping =>
       'মডেলটি এখনও বন্ধ হচ্ছে। আবার চেষ্টা করার আগে অপেক্ষা করুন।';
 
   @override
-  String get localApiTitle => 'Local API';
+  String get localApiTitle => 'লোকাল API';
 
   @override
   String get localApiIntro =>
-      'Use your loaded model in other apps with an OpenAI-compatible API. Start the server before switching apps.';
+      'OpenAI-সামঞ্জস্যপূর্ণ API দিয়ে অন্য অ্যাপে আপনার লোড করা মডেল ব্যবহার করুন। অ্যাপ বদলানোর আগে সার্ভার চালু করুন।';
 
   @override
-  String get localApiRunning => 'Local API is running';
+  String get localApiRunning => 'লোকাল API চলছে';
 
   @override
-  String get localApiStopped => 'Server stopped';
+  String get localApiStopped => 'সার্ভার বন্ধ';
 
   @override
-  String get localApiStarting => 'Starting server…';
+  String get localApiStarting => 'সার্ভার চালু হচ্ছে…';
 
   @override
-  String get localApiStopping => 'Stopping server…';
+  String get localApiStopping => 'সার্ভার বন্ধ হচ্ছে…';
 
   @override
-  String get localApiRotating => 'Replacing API key…';
+  String get localApiRotating => 'API key বদলানো হচ্ছে…';
 
   @override
   String get localApiModelRequired =>
-      'Load a downloaded LiteRT or imported GGUF model first.';
+      'আগে ডাউনলোড করা LiteRT বা ইমপোর্ট করা GGUF মডেল লোড করুন।';
 
   @override
-  String get localApiInvalidPort => 'Enter a port from 1024 to 65535.';
+  String get localApiInvalidPort =>
+      '1024 থেকে 65535-এর মধ্যে একটি পোর্ট লিখুন।';
 
   @override
   String get localApiStartFailed =>
-      'Android could not start the server. Try again while LocalMind is open.';
+      'Android সার্ভার চালু করতে পারেনি। LocalMind খোলা থাকা অবস্থায় আবার চেষ্টা করুন।';
 
   @override
   String get localApiPortUnavailable =>
-      'Could not listen on this port. Try another port.';
+      'এই পোর্টটি ব্যবহার করা যাচ্ছে না। অন্য পোর্ট চেষ্টা করুন।';
 
   @override
-  String get localApiKeyFailed => 'Could not access the API key.';
+  String get localApiKeyFailed => 'API key অ্যাক্সেস করা যায়নি।';
 
   @override
-  String get localApiModelId => 'Model ID';
+  String get localApiModelId => 'মডেল ID';
 
   @override
-  String get localApiTextAndTools => 'Text and tool calls';
+  String get localApiTextAndTools => 'টেক্সট ও টুল কল';
 
   @override
-  String get localApiTextOnly => 'Text only';
+  String get localApiTextOnly => 'শুধু টেক্সট';
 
   @override
-  String get localApiPort => 'Port';
+  String get localApiPort => 'পোর্ট';
 
   @override
-  String get localApiLan => 'Allow other devices on the local network';
+  String get localApiLan => 'লোকাল নেটওয়ার্কের অন্য ডিভাইসকে অনুমতি দিন';
 
   @override
   String get localApiLanHint =>
-      'Use this only on a trusted network. HTTP does not encrypt prompts or the API key.';
+      'শুধু বিশ্বস্ত নেটওয়ার্কে এটি ব্যবহার করুন। HTTP প্রম্পট বা API key এনক্রিপ্ট করে না।';
 
   @override
-  String get localApiStart => 'Start server';
+  String get localApiStart => 'সার্ভার চালু করুন';
 
   @override
-  String get localApiStop => 'Stop server';
+  String get localApiStop => 'সার্ভার বন্ধ করুন';
 
   @override
-  String get localApiUrl => 'Same-device base URL';
+  String get localApiUrl => 'একই ডিভাইসের বেস URL';
 
   @override
-  String get localApiLanUrl => 'Local network base URL';
+  String get localApiLanUrl => 'লোকাল নেটওয়ার্কের বেস URL';
 
   @override
-  String get localApiNoLan => 'No local network address is available.';
+  String get localApiNoLan => 'কোনো লোকাল নেটওয়ার্ক ঠিকানা পাওয়া যায়নি।';
 
   @override
   String get localApiKey => 'API key';
 
   @override
-  String get localApiShowKey => 'Show API key';
+  String get localApiShowKey => 'API key দেখান';
 
   @override
-  String get localApiHideKey => 'Hide API key';
+  String get localApiHideKey => 'API key লুকান';
 
   @override
-  String get localApiRotateKey => 'Replace API key';
+  String get localApiRotateKey => 'API key বদলান';
 
   @override
   String get localApiRotateHint =>
-      'The current key will stop working. Update your connected apps with the new key.';
+      'বর্তমান key আর কাজ করবে না। নতুন key দিয়ে সংযুক্ত অ্যাপগুলো আপডেট করুন।';
 
   @override
   String localApiCopy(String label) {
-    return 'Copy $label';
+    return '$label কপি করুন';
   }
 
   @override
-  String get localApiCopied => 'Copied to clipboard';
+  String get localApiCopied => 'ক্লিপবোর্ডে কপি করা হয়েছে';
 
   @override
   String get image_generation => 'ছবি তৈরি';
@@ -3524,170 +3929,715 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get image_generation_unavailable =>
-      'This server or model does not expose a compatible Images API. Check the server URL and model ID.';
+      'এই সার্ভার বা মডেলে সামঞ্জস্যপূর্ণ Images API নেই। সার্ভারের URL ও মডেল ID যাচাই করুন।';
 
   @override
   String get image_generation_auth =>
-      'Check the API key and whether it can access this image model.';
+      'API key যাচাই করুন এবং এটি এই ছবি মডেলে অ্যাক্সেস দিতে পারে কি না দেখুন।';
 
   @override
   String get image_generation_quota =>
-      'The provider reached its rate limit or quota. Check your account before retrying.';
+      'প্রোভাইডারের রেট লিমিট বা কোটা পূর্ণ হয়েছে। আবার চেষ্টা করার আগে আপনার অ্যাকাউন্ট যাচাই করুন।';
 
   @override
   String get image_generation_rejected =>
-      'The provider rejected the image request. Check the prompt and try again.';
+      'প্রোভাইডার ছবির অনুরোধ প্রত্যাখ্যান করেছে। প্রম্পট যাচাই করে আবার চেষ্টা করুন।';
 
   @override
   String get image_generation_timeout =>
-      'Image generation timed out. Try again when the provider is available.';
+      'ছবি তৈরি করতে সময়সীমা পেরিয়ে গেছে। প্রোভাইডার উপলভ্য হলে আবার চেষ্টা করুন।';
 
   @override
   String get image_generation_invalid =>
-      'The provider returned an invalid or unsupported image.';
+      'প্রোভাইডার একটি অবৈধ বা অসমর্থিত ছবি দিয়েছে।';
 
   @override
   String get image_generation_failed =>
-      'Could not generate an image. Check the connection and try again.';
+      'ছবি তৈরি করা যায়নি। সংযোগ যাচাই করে আবার চেষ্টা করুন।';
 
   @override
   String get image_generation_save_failed =>
-      'Could not save the generated image. Check available storage and try again.';
+      'তৈরি করা ছবি সংরক্ষণ করা যায়নি। খালি স্টোরেজ যাচাই করে আবার চেষ্টা করুন।';
 
   @override
   String get image_generation_share => 'ছবি শেয়ার করুন';
 
   @override
-  String get download_tasks_title => 'Downloads';
+  String get onDeviceSearchModels => 'মডেল খুঁজুন';
 
   @override
-  String get download_tasks_subtitle =>
-      'Hugging Face imports in progress or finished. Paused transfers resume from where they stopped.';
+  String get onDeviceSearching => 'খোঁজা হচ্ছে...';
 
   @override
-  String get download_state_queued => 'Queued';
+  String get onDeviceSearch => 'খুঁজুন';
 
   @override
-  String get download_state_running => 'Downloading';
+  String get onDeviceModelTypeBoth => 'দুটিই';
 
   @override
-  String get download_state_paused => 'Paused';
+  String get onDeviceModelTypeLitert => 'LiteRT';
 
   @override
-  String get download_state_failed => 'Failed';
+  String get onDeviceModelTypeGguf => 'Llama.cpp (GGUF)';
 
   @override
-  String get download_state_completed => 'Completed';
+  String get onDeviceModelTypeNone => 'কোনোটিই নয়';
 
   @override
-  String get download_state_canceled => 'Canceled';
+  String get onDeviceModalityAll => 'সব';
 
   @override
-  String get download_action_pause => 'Pause';
+  String get onDeviceModalityText => 'টেক্সট';
 
   @override
-  String get download_action_resume => 'Resume';
+  String get onDeviceModalityVision => 'ভিশন';
 
   @override
-  String get download_action_cancel => 'Cancel';
+  String get onDeviceModalityAudio => 'অডিও';
 
   @override
-  String get download_action_retry => 'Retry';
+  String get onDeviceModalityEmbedding => 'এম্বেডিং';
 
   @override
-  String get download_action_delete => 'Delete';
+  String get onDeviceModalityOmni => 'Omni';
 
   @override
-  String get gguf_import_queued_message =>
-      'import queued — track it under Downloads';
+  String get onDeviceModalityUnknown => 'Unknown';
 
   @override
-  String get download_auto_resume_title => 'Auto-resume downloads';
+  String get downloadBackgroundActive => 'Background';
 
   @override
-  String get download_auto_resume_desc =>
-      'When the app returns to the foreground or connectivity returns, downloads paused by the system resume automatically.';
+  String get downloadBackgroundDescription =>
+      'This download is managed by Android and may continue while LocalMind is closed. Android may pause or defer it depending on system conditions.';
 
   @override
-  String get os_background_downloads_title => 'OS background downloads';
+  String get downloadQueued => 'Queued';
 
   @override
-  String get os_background_downloads_desc =>
-      'Hand Hugging Face imports to the system downloader so they continue while the app is in the background (iOS / Android).';
+  String get downloadWaitingToRetry => 'Waiting to retry';
 
   @override
-  String tts_melo_desc(String size) {
-    return 'Melo TTS — চীনা-ইংরেজি দ্বিভাষিক নিউরাল ভয়েস।\n$size ডাউনলোড প্রয়োজন।';
+  String get onDeviceEnterSearchTerm => 'Enter a search term';
+
+  @override
+  String get onDeviceFilters => 'Filters';
+
+  @override
+  String get onDeviceFramework => 'Framework';
+
+  @override
+  String get onDeviceModality => 'Modality';
+
+  @override
+  String get onDeviceParameterSize => 'Parameter size';
+
+  @override
+  String get onDeviceMinParam => 'সর্বনিম্ন B';
+
+  @override
+  String get onDeviceMaxParam => 'সর্বোচ্চ B';
+
+  @override
+  String get onDeviceIncludeUnknownSizes => 'অজানা আকারও অন্তর্ভুক্ত করুন';
+
+  @override
+  String get onDeviceSplitModels => 'বিভক্ত মডেল';
+
+  @override
+  String get onDeviceImportFromUrl => 'URL থেকে ইমপোর্ট করুন';
+
+  @override
+  String get onDeviceImportFromDevice => 'Import from device';
+
+  @override
+  String get onDeviceAddModelFromUrl => 'URL থেকে মডেল যোগ করুন';
+
+  @override
+  String get onDeviceHuggingFaceUrl => 'Hugging Face URL';
+
+  @override
+  String get onDeviceUpdateAvailable => 'আপডেট উপলভ্য';
+
+  @override
+  String get onDeviceCheckForUpdates => 'আপডেট খুঁজুন';
+
+  @override
+  String get onDeviceAdded => 'যোগ করা হয়েছে';
+
+  @override
+  String get onDeviceSplitModel => 'মডেল বিভক্ত করুন';
+
+  @override
+  String get onDevicePickGguf => 'GGUF বেছে নিন';
+
+  @override
+  String get onDevicePickLitert => 'LiteRT বেছে নিন';
+
+  @override
+  String onDeviceUnknownSizeHidden(int count) {
+    return 'অজানা আকারের $countটি মডেল লুকানো হয়েছে';
   }
 
   @override
-  String tts_kokoro_desc(String size) {
-    return 'Kokoro TTS — উচ্চ-মানের চীনা-ইংরেজি নিউরাল ভয়েস (১০৩ জন বক্তা)।\n$size ডাউনলোড প্রয়োজন।';
+  String get onDeviceSortBy => 'সাজান';
+
+  @override
+  String get onDeviceSortTrending => 'ট্রেন্ডিং';
+
+  @override
+  String get onDeviceSortMostLikes => 'সর্বাধিক পছন্দ';
+
+  @override
+  String get onDeviceSortMostDownloads => 'সর্বাধিক ডাউনলোড';
+
+  @override
+  String get onDeviceSortRecentlyCreated => 'সাম্প্রতিক তৈরি';
+
+  @override
+  String get onDeviceSortRecentlyUpdated => 'সাম্প্রতিক আপডেট';
+
+  @override
+  String get onDeviceSortMostParameters => 'সর্বাধিক প্যারামিটার';
+
+  @override
+  String get onDeviceSortLeastParameters => 'সর্বনিম্ন প্যারামিটার';
+
+  @override
+  String get onDeviceSortParamHint =>
+      'প্যারামিটার সাজানো সবচেয়ে বেশি ডাউনলোড করা ১০০টি মিল পুনরায় সাজায়';
+
+  @override
+  String get conversation_tags => 'ট্যাগ';
+
+  @override
+  String get conversation_tags_desc =>
+      'বিষয় অনুযায়ী চ্যাট সাজান। একটি চ্যাটে ফোল্ডারের পাশাপাশি একাধিক ট্যাগ থাকতে পারে।';
+
+  @override
+  String get conversation_tags_add_hint => 'একটি ট্যাগ লিখে Enter চাপুন';
+
+  @override
+  String get conversation_tags_existing => 'আপনার ট্যাগ';
+
+  @override
+  String get conversation_tags_add => 'ট্যাগ যোগ করুন';
+
+  @override
+  String get conversation_tags_edit => 'ট্যাগ সম্পাদনা';
+
+  @override
+  String get turn_instruction_title => 'পরের উত্তরের জন্য নির্দেশনা';
+
+  @override
+  String get turn_instruction_desc =>
+      'শুধু আপনার পরের মেসেজে প্রযোজ্য, চ্যাটের প্রম্পটের সাথে যুক্ত হয়।';
+
+  @override
+  String get turn_instruction_hint => 'যেমন: তিনটি বুলেট পয়েন্টে উত্তর দাও';
+
+  @override
+  String get turn_instruction_remove => 'নির্দেশনা সরান';
+
+  @override
+  String get turn_instruction_chip_label => 'পরের উত্তর:';
+
+  @override
+  String get read_images_on_device => 'শুধু-টেক্সট মডেলের জন্য ছবি পড়ুন';
+
+  @override
+  String get read_images_on_device_desc =>
+      'অন-ডিভাইস মডেল ছবি দেখতে না পারলে, আপনার ছবির লেখা ও বস্তু এই ডিভাইসেই পড়ে টেক্সট হিসেবে পাঠানো হয়। কিছুই আপনার ফোনের বাইরে যায় না।';
+
+  @override
+  String get web_search_title => 'ওয়েব সার্চ';
+
+  @override
+  String get web_search_enable_desc =>
+      'চ্যাটকে ওয়েবে খুঁজে দেখতে দিন। আপনার সার্চের শব্দ আপনার বেছে নেওয়া প্রোভাইডারের কাছে যায়, আর পেজগুলো এই ডিভাইস থেকে আনা হয়। ডিফল্টভাবে বন্ধ।';
+
+  @override
+  String get web_search_provider => 'সার্চ প্রোভাইডার';
+
+  @override
+  String get web_search_searxng_url => 'SearXNG ঠিকানা';
+
+  @override
+  String get web_search_searxng_hint => 'https://searx.example.com';
+
+  @override
+  String get web_search_searxng_help =>
+      'নিজের SearXNG ইনস্ট্যান্স ব্যবহার করুন। এর settings.yml-এ search → formats-এর মধ্যে JSON ফরম্যাট চালু করুন।';
+
+  @override
+  String get web_search_api_key => 'API কী';
+
+  @override
+  String get web_search_api_key_saved =>
+      'একটি কী সেভ করা আছে। বদলাতে নতুন কী লিখুন।';
+
+  @override
+  String get web_search_remove_key => 'সেভ করা কী মুছুন';
+
+  @override
+  String get web_search_test => 'সার্চ পরীক্ষা করুন';
+
+  @override
+  String web_search_test_ok(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'সার্চ কাজ করছে: $countটি ফলাফল।',
+      one: 'সার্চ কাজ করছে: ১টি ফলাফল।',
+      zero: 'সার্চ কাজ করেছে কিন্তু কোনো ফলাফল আসেনি।',
+    );
+    return '$_temp0';
   }
 
   @override
-  String get open_source_licenses => 'Open Source Licenses';
+  String web_search_test_failed(String error) {
+    return 'সার্চ ব্যর্থ হয়েছে: $error';
+  }
 
   @override
-  String get open_source_licenses_intro =>
-      'LocalMind is built on the work of other open-source projects. Their copyright notices and licences travel with the app and are listed below.';
+  String get web_search_tools_note =>
+      'যেসব মডেল টুল ব্যবহার করে, চ্যাটে টুল চালু থাকলে তারা web.search ও web.fetch-ও কল করতে পারে। প্রতিটি কল আপনি অনুমোদন করেন।';
 
   @override
-  String get open_source_license_repository => 'Repository';
+  String get attach_search_web => 'ওয়েবে খুঁজুন';
 
   @override
-  String get open_source_license_license_text => 'License text';
+  String get attach_search_web_desc =>
+      'উত্তর দেওয়ার আগে এই মেসেজটি অনলাইনে খুঁজে দেখুন';
 
   @override
-  String get privacy_policy_page_intro =>
-      'This is the summary of how LocalMind handles your data. The full policy is published together with the App Store listing.';
+  String get web_search_next_chip => 'এই মেসেজের জন্য ওয়েব সার্চ চালু';
 
   @override
-  String get privacy_policy_storage_title => 'Everything stays on this device';
+  String get web_search_next_off => 'ওয়েব সার্চ বন্ধ করুন';
 
   @override
-  String get privacy_policy_storage_body =>
-      'Your conversations, personas, settings, downloaded models and voices are stored locally on this device. The app has no account system and no server of its own, so nothing is uploaded by the app itself.';
+  String get gguf_mtp_only_file =>
+      'এই GGUF-এ শুধু মাল্টি-টোকেন প্রেডিকশন (MTP) ড্রাফট লেয়ার আছে, পুরো মডেল নেই, তাই এটি একা চলতে পারে না। এর বদলে একই রিপোজিটরি থেকে মূল মডেল ফাইলটি ডাউনলোড করুন।';
 
   @override
-  String get privacy_policy_providers_title => 'Third-party model providers';
+  String get app_update_ready =>
+      'একটি আপডেট ডাউনলোড হয়েছে। ইনস্টল করতে LocalMind আবার চালু করুন।';
 
   @override
-  String get privacy_policy_providers_body =>
-      'When you connect Ollama, LM Studio, OpenRouter, Requesty, Ollama Cloud or any OpenAI-compatible endpoint, your prompts, attachments and uploaded files are sent directly to that provider so it can answer them. Cloud providers process that data under their own privacy policies and terms. API keys you enter are stored on this device and are sent only to the provider you configured.';
+  String get app_update_restart => 'আবার চালু করুন';
 
   @override
-  String get privacy_policy_no_tracking_title => 'No analytics, no tracking';
+  String get server_type_stable_diffusion => 'Stable Diffusion';
 
   @override
-  String get privacy_policy_no_tracking_body =>
-      'LocalMind contains no analytics, advertising or crash-reporting SDK, and it does not read the advertising identifier of your device. Nothing about your usage is collected by the developers of this app.';
+  String get server_type_stable_diffusion_display => 'Stable Diffusion';
 
   @override
-  String get privacy_policy_permissions_title => 'Permissions';
+  String get add_server_stable_diffusion_subtitle =>
+      'Automatic1111, Forge বা SD.Next সার্ভার চালু করতে --api ব্যবহার করুন। এর মডেলগুলো ছবি চ্যাট ও picture ট্যাগে ছবি আঁকে।';
 
   @override
-  String get privacy_policy_permissions_body =>
-      'Microphone, speech recognition, photo library, calendar, location and local network access are requested only when you use the feature that needs them, and each one can be revoked in the iOS Settings app.';
+  String get server_type_local_dream => 'Local Dream';
 
   @override
-  String get privacy_policy_network_title => 'Network access';
+  String get server_type_local_dream_display => 'Local Dream';
 
   @override
-  String get privacy_policy_network_body =>
-      'The app talks to the model servers you configure. Cleartext HTTP is allowed only for local networking, so a model server running on your own LAN can be reached over http://.';
+  String get add_server_local_dream_subtitle =>
+      'Connect to Local Dream on this device (127.0.0.1:8808 in Host Mode or :8081) or over LAN for NPU/GPU image generation.';
 
   @override
-  String get privacy_policy_children_title => 'Children';
+  String get stable_diffusion_options => 'ছবির বিকল্প';
 
   @override
-  String get privacy_policy_children_body =>
-      'LocalMind is not directed to children under 13, and it does not knowingly collect personal information from them.';
+  String get stable_diffusion_steps => 'ধাপ';
 
   @override
-  String get privacy_policy_hosted_title => 'Full policy';
+  String get stable_diffusion_width => 'প্রস্থ';
 
   @override
-  String get privacy_policy_hosted_body =>
-      'The hosted privacy policy URL that goes into the App Store Connect metadata is published together with the listing and is linked from this page once it is live.';
+  String get stable_diffusion_height => 'উচ্চতা';
+
+  @override
+  String get stable_diffusion_options_hint =>
+      'ফাঁকা রাখলে 25 ধাপ এবং 512 × 512 ব্যবহার হবে।';
+
+  @override
+  String get picture_tags_title => 'ছবির ট্যাগ';
+
+  @override
+  String get picture_tags_desc =>
+      'চ্যাট মডেলকে [picture]একটি বর্ণনা[/picture] লিখে উত্তরে ছবি যোগ করতে দিন। আপনার বেছে নেওয়া ছবি মডেল প্রতিটি ছবি আঁকবে।';
+
+  @override
+  String get picture_tags_enable => 'উত্তরে ছবি আঁকুন';
+
+  @override
+  String get picture_tags_model => 'ছবি মডেল';
+
+  @override
+  String get picture_tags_choose_model => 'একটি ছবি মডেল বেছে নিন';
+
+  @override
+  String get picture_tags_no_models =>
+      'কোনো ছবি মডেল পাওয়া যায়নি। Stable Diffusion সার্ভার যোগ করুন, অথবা OpenAI-সামঞ্জস্যপূর্ণ সার্ভারে একটি ছবি মডেল ID যোগ করুন।';
+
+  @override
+  String get picture_tags_model_missing =>
+      'বেছে নেওয়া ছবি মডেলটি আর উপলভ্য নেই। অন্য একটি বেছে নিন।';
+
+  @override
+  String get picture_tag_drawing => 'ছবি আঁকা হচ্ছে…';
+
+  @override
+  String get picture_tag_failed => 'এই ছবিটি আঁকা যায়নি।';
+
+  @override
+  String get picture_tag_no_model =>
+      'এই ছবি আঁকতে সেটিংস › ছবির ট্যাগ-এ একটি ছবি মডেল বেছে নিন।';
+
+  @override
+  String get memory_title => 'মেমরি';
+
+  @override
+  String get memory_intro =>
+      'LocalMind-কে একবার নিজের সম্পর্কে বলুন, প্রতিটি চ্যাট তা জানবে। মেমরি এই ডিভাইসে সংরক্ষিত থাকে এবং প্রতিটি চ্যাটের সিস্টেম প্রম্পটে যোগ হয়, তাই আপনি যে সার্ভারের সাথে চ্যাট করেন সেটি তা পায়।';
+
+  @override
+  String get memory_enabled => 'চ্যাটে মেমরি ব্যবহার করুন';
+
+  @override
+  String get memory_enabled_desc =>
+      'যেকোনো পারসোনার পাশাপাশি প্রতিটি চ্যাটে আপনার প্রোফাইল ও সংরক্ষিত স্মৃতি যোগ করে। অস্থায়ী চ্যাট কখনো এটি ব্যবহার করে না।';
+
+  @override
+  String get memory_about_you => 'আপনার সম্পর্কে';
+
+  @override
+  String get memory_about_you_hint =>
+      'আপনার নাম, কাজ, আগ্রহ, কেমন উত্তর পছন্দ করেন…';
+
+  @override
+  String get memory_about_you_empty =>
+      'এখনো কিছু নেই। নিজের সম্পর্কে কয়েক লাইন লিখতে ট্যাপ করুন।';
+
+  @override
+  String get memory_saved => 'সংরক্ষিত স্মৃতি';
+
+  @override
+  String get memory_empty =>
+      'এখনো কোনো স্মৃতি নেই। প্রতিটি চ্যাট যা মনে রাখবে এমন তথ্য যোগ করুন।';
+
+  @override
+  String get memory_add => 'স্মৃতি যোগ করুন';
+
+  @override
+  String get memory_edit => 'স্মৃতি সম্পাদনা';
+
+  @override
+  String get memory_hint => 'যেমন: আমি নিরামিষভোজী';
+
+  @override
+  String get memory_clear_all => 'সব ভুলে যান';
+
+  @override
+  String get memory_clear_all_confirm =>
+      'আপনার প্রোফাইল ও সব সংরক্ষিত স্মৃতি মুছবেন? এটি আর ফেরানো যাবে না।';
+
+  @override
+  String get nav_library => 'লাইব্রেরি';
+
+  @override
+  String get library_title => 'লাইব্রেরি';
+
+  @override
+  String get library_add => 'ডকুমেন্ট যোগ করুন';
+
+  @override
+  String get library_empty_title => 'আপনার ডকুমেন্ট লাইব্রেরি';
+
+  @override
+  String get library_empty_body =>
+      'PDF, নোট ও টেক্সট ফাইল যোগ করুন। LocalMind এগুলো এই ডিভাইসেই ইনডেক্স করে, যাতে যেকোনো চ্যাট এগুলো কাজে লাগাতে পারে।';
+
+  @override
+  String get library_search_hint => 'আপনার লাইব্রেরিতে খুঁজুন';
+
+  @override
+  String get library_indexing => 'ডকুমেন্ট ইনডেক্স করা হচ্ছে…';
+
+  @override
+  String library_passages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countটি অংশ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String library_part(int number) {
+    return 'অংশ $number';
+  }
+
+  @override
+  String get library_delete_title => 'ডকুমেন্ট সরাবেন?';
+
+  @override
+  String library_delete_body(String name) {
+    return '\"$name\" আপনার লাইব্রেরি থেকে সরানো হবে এবং এই ডিভাইস থেকে মুছে ফেলা হবে।';
+  }
+
+  @override
+  String get library_remove => 'সরান';
+
+  @override
+  String library_added(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countটি ডকুমেন্ট যোগ হয়েছে',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String library_not_added(String names) {
+    return 'যোগ করা যায়নি: $names';
+  }
+
+  @override
+  String get library_privacy_note =>
+      'ডকুমেন্ট শুধু এই ডিভাইসেই ইনডেক্স ও সংরক্ষণ করা হয়। কোনো চ্যাট আপনার লাইব্রেরি ব্যবহার করলে মিলে যাওয়া অংশগুলো সেই চ্যাটের মডেলে পাঠানো হয়, যা কোনো সার্ভারে চলতে পারে।';
+
+  @override
+  String get library_use_in_chat => 'আমার লাইব্রেরি ব্যবহার করুন';
+
+  @override
+  String get library_use_in_chat_desc =>
+      'এই চ্যাটের প্রতিটি মেসেজের জন্য আপনার ডকুমেন্টে খুঁজুন';
+
+  @override
+  String get library_chip => 'এই চ্যাটে লাইব্রেরি চালু';
+
+  @override
+  String get library_chip_off => 'লাইব্রেরি ব্যবহার বন্ধ করুন';
+
+  @override
+  String get gguf_diagnostics_copy => 'Copy GGUF diagnostics';
+
+  @override
+  String get gguf_diagnostics_copy_hint =>
+      'Share this report if on-device replies become slow. It holds timings and memory figures, not your messages.';
+
+  @override
+  String get gguf_diagnostics_copied => 'Diagnostics copied to the clipboard';
+
+  @override
+  String get web_search_save_and_test => 'সেভ ও পরীক্ষা';
+
+  @override
+  String get web_search_api_key_hint => 'আপনার API কী পেস্ট করুন';
+
+  @override
+  String get web_search_replace_key_hint =>
+      'সেভ করা কী বদলাতে নতুন কী পেস্ট করুন';
+
+  @override
+  String get web_search_key_saved => 'API কী সেভ হয়েছে';
+
+  @override
+  String web_search_get_key(String provider) {
+    return '$provider কী নিন';
+  }
+
+  @override
+  String get web_search_show_key => 'কী দেখান';
+
+  @override
+  String get web_search_hide_key => 'কী লুকান';
+
+  @override
+  String get sys_voice_title => 'Device voice';
+
+  @override
+  String get sys_voice_default => 'Default';
+
+  @override
+  String get sys_voice_default_desc => 'The voice your device chooses';
+
+  @override
+  String get sys_voice_quality_premium => 'Premium';
+
+  @override
+  String get sys_voice_quality_enhanced => 'Enhanced';
+
+  @override
+  String get sys_voice_quality_high => 'High quality';
+
+  @override
+  String get sys_voice_needs_internet => 'Needs internet';
+
+  @override
+  String get sys_voice_refresh => 'Refresh voices';
+
+  @override
+  String get sys_voice_preview => 'Preview voice';
+
+  @override
+  String get sys_voice_show_all => 'Show all languages and effects';
+
+  @override
+  String get sys_voice_show_less => 'Show fewer';
+
+  @override
+  String get sys_voice_empty => 'No voices found on this device';
+
+  @override
+  String get sys_voice_hint_title => 'Want a more natural voice?';
+
+  @override
+  String get sys_voice_hint_body =>
+      'Your device can download free, higher quality voices.';
+
+  @override
+  String get sys_voice_get_better => 'Get better voices';
+
+  @override
+  String get sys_voice_guide_title => 'Download better voices';
+
+  @override
+  String get sys_voice_guide_intro =>
+      'Enhanced and Premium voices sound far more natural than the default. They are free to download.';
+
+  @override
+  String get sys_voice_guide_step1 =>
+      'Open the Settings app and tap Accessibility.';
+
+  @override
+  String get sys_voice_guide_step2 => 'Tap Spoken Content, then Voices.';
+
+  @override
+  String get sys_voice_guide_step3 => 'Choose your language, then a voice.';
+
+  @override
+  String get sys_voice_guide_step4 =>
+      'Download an Enhanced or Premium version.';
+
+  @override
+  String get sys_voice_guide_step5 => 'Come back here and tap Refresh voices.';
+
+  @override
+  String get sys_voice_guide_done => 'Got it';
+
+  @override
+  String get tts_now_speaking => 'Now speaking';
+
+  @override
+  String get tts_device_default_voice => 'Device default';
+
+  @override
+  String get tts_try_your_own_text => 'Try your own text';
+
+  @override
+  String get tts_engines_title => 'Voice engines';
+
+  @override
+  String get tts_engine_device => 'Device voices';
+
+  @override
+  String get tts_badge_recommended => 'Recommended';
+
+  @override
+  String get tts_badge_builtin => 'Built-in · no download';
+
+  @override
+  String get tts_badge_smallest => 'Smallest';
+
+  @override
+  String get tts_engine_built_in => 'Built in';
+
+  @override
+  String tts_engine_spec_compact(String sizeMb, int voiceCount) {
+    return '$sizeMb MB · $voiceCount voices';
+  }
+
+  @override
+  String tts_use_engine_now(String engine) {
+    return 'Use $engine now';
+  }
+
+  @override
+  String tts_download_progress(String percent, String received, String total) {
+    return '$percent% · $received / $total MB';
+  }
+
+  @override
+  String tts_delete_engine(String name) {
+    return 'Delete $name';
+  }
+
+  @override
+  String get tts_more_options => 'More options';
+
+  @override
+  String tts_preview_voice_tooltip(String name) {
+    return 'Preview $name';
+  }
+
+  @override
+  String get tts_accent_us => 'মার্কিন ইংরেজি';
+
+  @override
+  String get tts_accent_uk => 'ব্রিটিশ ইংরেজি';
+
+  @override
+  String get on_device_context_limit_error =>
+      'This message exceeded the on-device model\'s context limit. Try increasing Context Length in model settings (if supported by the model), shortening the message or tool output, or starting a new chat.';
+
+  @override
+  String on_device_context_length_limit(int tokens) {
+    return 'Model maximum: $tokens tokens';
+  }
+
+  @override
+  String get thinking_only_max_tokens_notice =>
+      'The model reached the max tokens limit while thinking and did not produce a final answer. Increase Max Tokens in chat settings or continue the reply.';
+
+  @override
+  String get thinking_only_no_answer_notice =>
+      'The model finished thinking without producing a final answer. Try regenerating or increasing Max Tokens.';
+
+  @override
+  String get limit_max_tokens => 'Limit max tokens';
+
+  @override
+  String get max_tokens_unlimited => 'Unlimited';
+
+  @override
+  String get limit_max_tokens_desc =>
+      'Turn off to let the server or model decide when to stop instead of capping each reply.';
+
+  @override
+  String setup_mounting_title(String model) {
+    return '$model মাউন্ট হচ্ছে';
+  }
+
+  @override
+  String get setup_mounting_desc =>
+      'মডেলটি মেমরিতে লোড হচ্ছে। প্রথমবার একটু সময় লাগতে পারে।';
+
+  @override
+  String setup_mounted_title(String model) {
+    return '$model প্রস্তুত';
+  }
+
+  @override
+  String get setup_mounted_note =>
+      'কম ক্ষমতার ডিভাইসে শুরুতে কিছুটা ধীর মনে হতে পারে। খুব বেশি ধীর হলে অন্য মডেল ব্যবহার করুন বা লোকাল সার্ভার ব্যবহার করুন।';
+
+  @override
+  String get setup_try_chatting => 'চ্যাট করে দেখুন';
 }

@@ -9,6 +9,81 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get setup_question => 'AI를 어디에서 실행할까요?';
+
+  @override
+  String get setup_phone => '이 기기에서';
+
+  @override
+  String get setup_phone_detail => '한 번 다운로드하면 계정 없이 오프라인으로 채팅할 수 있어요.';
+
+  @override
+  String get setup_computer => '내 컴퓨터에서';
+
+  @override
+  String get setup_cloud => '클라우드 서비스에서';
+
+  @override
+  String get setup_later => '먼저 둘러보기';
+
+  @override
+  String get setup_start => 'AI 설정';
+
+  @override
+  String get setup_browse => '모든 모델 보기';
+
+  @override
+  String get setup_download => '다운로드 후 채팅';
+
+  @override
+  String get setup_chat => '채팅 시작';
+
+  @override
+  String get setup_connect => '서버 연결';
+
+  @override
+  String get setup_highlight_offline_title => '프라이빗 & 오프라인';
+
+  @override
+  String get setup_highlight_offline_desc =>
+      '계정 없이 기기에서 바로 실행됩니다. 비행기 모드에서도 사용할 수 있어요.';
+
+  @override
+  String get setup_highlight_servers_title => '언제든 PC 또는 클라우드 연결';
+
+  @override
+  String get setup_highlight_servers_desc =>
+      'Ollama, LM Studio, OpenRouter, Requesty 및 모든 OpenAI 호환 서버에 연결하세요.';
+
+  @override
+  String get setup_highlight_multimodal_title => '음성, 이미지 및 문서';
+
+  @override
+  String get setup_highlight_multimodal_desc =>
+      '온디바이스 음성으로 편하게 대화하고 사진이나 PDF를 채팅에 바로 첨부하세요.';
+
+  @override
+  String get setup_highlight_tools_title => '페르소나, 메모리 & 도구';
+
+  @override
+  String get setup_highlight_tools_desc =>
+      '맞춤 어시스턴트를 만들고, 대화 간 설정을 기억하며, MCP 도구를 연결할 수 있어요.';
+
+  @override
+  String get setup_highlight_background_title => '백그라운드에서 계속 진행';
+
+  @override
+  String get setup_highlight_background_desc =>
+      '다운로드 중 다른 앱을 사용해도 괜찮습니다. 알림 표시줄에서 진행 상황을 확인하세요.';
+
+  @override
+  String get setup_notification_title => '다운로드 계속 진행하기';
+
+  @override
+  String get setup_notification_desc =>
+      'LocalMind는 다운로드 진행률을 표시하고 다른 앱으로 전환해도 백그라운드에서 모델 다운로드를 이어가기 위해 알림을 사용합니다.';
+
+  @override
   String get app_name => 'LocalMind';
 
   @override
@@ -145,6 +220,45 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get connection_failed => '연결에 실패했습니다. 설정을 확인하세요.';
+
+  @override
+  String get connection_failed_unreachable =>
+      '서버에 연결할 수 없습니다. 주소와 포트를 확인하고, 서버가 네트워크 연결을 허용하는지(localhost에서만 수신하지 않는지), LocalMind의 로컬 네트워크 접근이 허용되어 있는지 확인하세요.';
+
+  @override
+  String get connection_failed_timeout =>
+      '서버 응답 시간이 초과되었습니다. 기기와 서버가 같은 네트워크 또는 VPN에 연결되어 있는지 확인하세요.';
+
+  @override
+  String get connection_failed_tls =>
+      '보안 연결에 실패했습니다. 서버 인증서를 확인하거나 HTTPS를 사용하지 않는 서버라면 http://를 사용하세요.';
+
+  @override
+  String connection_failed_unauthorized(int status) {
+    return '서버가 요청을 거부했습니다(HTTP $status). API 키를 확인하세요.';
+  }
+
+  @override
+  String get connection_failed_not_found =>
+      '서버가 응답했지만 예상한 API 경로에서 응답하지 않았습니다. 서버 유형, 포트, 경로 접두사를 확인하세요.';
+
+  @override
+  String connection_failed_status(int status) {
+    return '서버가 HTTP $status로 응답했습니다.';
+  }
+
+  @override
+  String get connection_failed_missing_key => '이 제공업체에는 API 키가 필요합니다.';
+
+  @override
+  String get connection_warning_lmstudio_native =>
+      '연결되었지만 OpenAI 호환 /v1 경로로만 연결되었습니다. 채팅은 LM Studio의 기본 /api/v1 경로를 사용하므로 프록시에서 해당 경로를 전달하는지 확인하세요.';
+
+  @override
+  String get context_length_server_default => '서버 기본값';
+
+  @override
+  String get context_length_use_server_default => '서버 기본값 사용';
 
   @override
   String get save_continue => '저장하고 계속하기';
@@ -363,6 +477,32 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get role_swap_button_enabled_desc =>
       '응답을 생성하지 않고 사용자 대신 어시스턴트로 메시지를 보내려면 채팅 입력에 버튼을 표시하세요.';
+
+  @override
+  String get processing_prompt_label => '프롬프트 처리 중…';
+
+  @override
+  String get processing_image_label => '이미지 처리 중…';
+
+  @override
+  String get generating_label => '생성 중…';
+
+  @override
+  String get prompts_processed_label => '처리한 프롬프트';
+
+  @override
+  String get prompt_processing_indicator_enabled => '프롬프트 처리 표시기 표시';
+
+  @override
+  String get prompt_processing_indicator_enabled_desc =>
+      '채팅 입력창 위에 프롬프트 처리 진행 상황과 채팅별 처리한 프롬프트 수를 실시간으로 표시합니다.';
+
+  @override
+  String get always_show_context_usage => 'Always show context usage';
+
+  @override
+  String get always_show_context_usage_desc =>
+      'Show how much of the model\'s context a chat has used from the first message. When off, the ring appears once half the context is used.';
 
   @override
   String get send_as_user_tooltip => '사용자로 보내기';
@@ -702,6 +842,13 @@ class AppLocalizationsKo extends AppLocalizations {
       '주요 답변이 있는 경우 응답 생성이 완료된 후 추론 프로세스를 자동으로 축소합니다.';
 
   @override
+  String get auto_collapse_tool_calls => 'Collapse Tool Calls';
+
+  @override
+  String get auto_collapse_tool_calls_desc =>
+      'Show the tool calls of a reply as a short list of steps. Tap a step to see its details.';
+
+  @override
   String get haptic_feedback => '햅틱 피드백';
 
   @override
@@ -709,6 +856,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get new_chat_mcp_default => '새 채팅 MCP 기본값';
+
+  @override
+  String get mcp_tool_round_limit => 'Tool call limit per reply';
+
+  @override
+  String mcp_tool_round_limit_desc(int max) {
+    return 'How many rounds of tool calls a model can make in one reply, up to $max. After the last round it has to answer.';
+  }
 
   @override
   String get show_data_indicator => '데이터 표시기 표시';
@@ -904,6 +1059,24 @@ class AppLocalizationsKo extends AppLocalizations {
   String get context_length_desc => '기록 창';
 
   @override
+  String get context_sliding_title => 'Context shifting';
+
+  @override
+  String get context_sliding_desc =>
+      'Drop older messages when the context fills up, keeping the system prompt and your latest message. A limit on recent messages applies to every request.';
+
+  @override
+  String get context_history_limit_label => 'Recent messages to keep';
+
+  @override
+  String get context_history_limit_auto => 'Auto';
+
+  @override
+  String context_history_limit_count(int count) {
+    return '$count msgs';
+  }
+
+  @override
   String get mcp_disabled_warning =>
       'MCP는 전역적으로 비활성화됩니다. 이러한 기능을 사용하려면 설정에서 활성화하세요.';
 
@@ -912,12 +1085,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String mcp_connection_failed(String error) {
-    return 'Couldn\'t connect: $error';
+    return '연결할 수 없습니다: $error';
   }
 
   @override
   String get mcp_tools_unsupported_runtime =>
-      'This model\'s runtime can\'t call tools yet. Switch to a Gemma (LiteRT) model or a server model to use MCP tools.';
+      '이 모델의 런타임은 아직 도구 호출을 지원하지 않습니다. MCP 도구를 사용하려면 Gemma (LiteRT) 모델이나 서버 모델로 전환하세요.';
 
   @override
   String get auto_execute_tools => '자동 실행 도구';
@@ -1109,6 +1282,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '유효한 API 키를 사용하여 Requesty를 통해 연결하고 모델 라우팅을 위해 이 프로필을 준비하세요.';
 
   @override
+  String get add_server_standard_compute_subtitle =>
+      '유효한 API 키를 사용하여 Standard Compute를 통해 연결하고 모델 라우팅을 위해 이 프로필을 준비하세요.';
+
+  @override
   String get add_server_endpoint_subtitle =>
       '로컬 또는 자체 호스팅 끝점을 구성한 다음 저장하기 전에 연결을 확인하세요.';
 
@@ -1119,10 +1296,16 @@ class AppLocalizationsKo extends AppLocalizations {
   String get server_type_requesty => 'Requesty';
 
   @override
+  String get server_type_standard_compute => 'Standard Compute';
+
+  @override
   String get server_type_openrouter_sub => '통합 클라우드';
 
   @override
   String get server_type_requesty_sub => '통합 클라우드';
+
+  @override
+  String get server_type_standard_compute_sub => '통합 클라우드';
 
   @override
   String get ready_continue => '계속할 준비가 되었습니다';
@@ -1178,6 +1361,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get api_key_required_requesty => 'Requesty에 필요한 API 키';
 
   @override
+  String get api_key_required_standard_compute => 'Standard Compute에 필요한 API 키';
+
+  @override
   String get api_key_format => 'OpenRouter API 키는 sk-로 시작합니다.';
 
   @override
@@ -1194,6 +1380,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get api_key_hint_requesty => 'rqsty-...';
+
+  @override
+  String get api_key_hint_standard_compute => 'sk_live_...';
 
   @override
   String get api_key_hint_generic => '인증된 서버의 경우';
@@ -1217,34 +1406,34 @@ class AppLocalizationsKo extends AppLocalizations {
   String get download_model_desc => '다운로드할 모델을 선택하세요.\n장치에서 로컬로 실행됩니다.';
 
   @override
-  String get no_model_downloaded_title => 'No Model Downloaded';
+  String get no_model_downloaded_title => '다운로드한 모델 없음';
 
   @override
   String get no_model_downloaded_desc =>
-      'To use on-device AI, you need to download or select at least one model. You can choose a model now, or skip and download one later in settings.';
+      '기기 내 AI를 사용하려면 모델을 하나 이상 다운로드하거나 선택해야 합니다. 지금 모델을 선택하거나 건너뛰고 나중에 설정에서 다운로드할 수 있습니다.';
 
   @override
-  String get choose_a_model => 'Choose Model';
+  String get choose_a_model => '모델 선택';
 
   @override
-  String get skip_for_now => 'Skip for Now';
+  String get skip_for_now => '지금은 건너뛰기';
 
   @override
-  String get download_in_progress_title => 'Download in Progress';
+  String get download_in_progress_title => '다운로드 진행 중';
 
   @override
   String get download_in_progress_desc =>
-      'A model is currently downloading. You can wait for it to complete or continue in the background.';
+      '모델을 다운로드하고 있습니다. 완료될 때까지 기다리거나 백그라운드에서 계속 진행할 수 있습니다.';
 
   @override
-  String get wait_for_download => 'Wait';
+  String get wait_for_download => '기다리기';
 
   @override
-  String get continue_anyway => 'Continue Anyway';
+  String get continue_anyway => '계속 진행';
 
   @override
   String get download_model_required_hint =>
-      'At least one downloaded model is required for on-device chat.';
+      '기기 내 채팅을 사용하려면 다운로드한 모델이 하나 이상 필요합니다.';
 
   @override
   String get on_device_android_only => '기기 내 추론은 현재 Android에서만 사용할 수 있습니다.';
@@ -1381,6 +1570,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get server_type_requesty_display => 'Requesty';
 
   @override
+  String get server_type_standard_compute_display => 'Standard Compute';
+
+  @override
   String get server_type_on_device_display => '기기 내';
 
   @override
@@ -1388,6 +1580,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get server_address_requesty => 'router.requesty.ai';
+
+  @override
+  String get server_address_standard_compute => 'api.stdcmpt.com';
 
   @override
   String get server_address_on_device => '국소 추론';
@@ -1698,6 +1893,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String tts_piper_desc(String size) {
     return '표현력이 풍부한 2개의 음성을 갖춘 빠른 오프라인 파이퍼 음성입니다.\n음성당 $size 다운로드가 필요합니다.';
+  }
+
+  @override
+  String tts_kokoro_desc(String size) {
+    return 'Most natural offline voices with 11 English voices.\nRequires $size download.';
   }
 
   @override
@@ -2090,11 +2290,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get gguf_import_action => 'GGUF 가져오기';
 
   @override
-  String get gguf_overview_title => '나만의 GGUF 모델 가져오기';
+  String get gguf_overview_title => 'Add/import your models';
 
   @override
   String get gguf_overview_subtitle =>
-      '로컬 저장소에서 .gguf를 가져오거나 Hugging Face에서 바로 다운로드하세요. 가져온 모델은 이 장치에 유지되며 llama.cpp로 로드됩니다.';
+      'Import a GGUF or LiteRT model from local storage, from a URL, or search Hugging Face. Imported models stay on this device.';
 
   @override
   String get gguf_imported_count_label => '수입됨';
@@ -2194,36 +2394,34 @@ class AppLocalizationsKo extends AppLocalizations {
   String get gguf_curated_models_short => '선별된 온디바이스 모델';
 
   @override
-  String get gguf_vision_projector => 'Vision Projector';
+  String get gguf_vision_projector => '비전 프로젝터';
 
   @override
-  String get gguf_attach_projector => 'Attach Vision Projector';
+  String get gguf_attach_projector => '비전 프로젝터 추가';
 
   @override
-  String get gguf_change_projector => 'Change Vision Projector';
+  String get gguf_change_projector => '비전 프로젝터 변경';
 
   @override
-  String get gguf_remove_projector => 'Remove Projector';
+  String get gguf_remove_projector => '프로젝터 삭제';
 
   @override
-  String get gguf_projector_attached =>
-      'Vision projector attached successfully';
+  String get gguf_projector_attached => '비전 프로젝터를 추가했습니다';
 
   @override
-  String get gguf_projector_removed => 'Vision projector removed';
+  String get gguf_projector_removed => '비전 프로젝터를 삭제했습니다';
 
   @override
   String gguf_projector_auto_detected(String name) {
-    return 'Auto-detected and linked vision projector: $name';
+    return '비전 프로젝터를 자동으로 찾아 연결했습니다: $name';
   }
 
   @override
   String get gguf_is_projector_file =>
-      'The selected file is a vision projector (mmproj), not a standalone model.';
+      '선택한 파일은 독립 실행형 모델이 아니라 비전 프로젝터(mmproj)입니다.';
 
   @override
-  String get gguf_projector_url_label =>
-      'Vision Projector URL (optional mmproj)';
+  String get gguf_projector_url_label => '비전 프로젝터 URL (선택 사항, mmproj)';
 
   @override
   String get gguf_projector_url_hint =>
@@ -2231,7 +2429,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get gguf_vision_not_supported_error =>
-      'The active model does not support image attachments. Please attach a vision projector (mmproj) or select a vision-supported model.';
+      '현재 모델은 이미지 첨부를 지원하지 않습니다. 비전 프로젝터(mmproj)를 추가하거나 비전을 지원하는 모델을 선택하세요.';
 
   @override
   String get execute_tool_title => '도구 실행';
@@ -2244,6 +2442,49 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get approve => '승인하다';
+
+  @override
+  String get tool_always_accept => 'Always accept';
+
+  @override
+  String tool_always_accept_title(String tool) {
+    return 'Always accept $tool?';
+  }
+
+  @override
+  String get tool_always_accept_desc =>
+      'The tool will run without asking, in this conversation or in all of them. You can undo this in the MCP settings.';
+
+  @override
+  String tool_approval_server(String server) {
+    return 'From the MCP server $server';
+  }
+
+  @override
+  String tool_always_accept_server_only(String server) {
+    return 'It covers this tool from $server only.';
+  }
+
+  @override
+  String get tool_always_accept_this_chat => 'This conversation';
+
+  @override
+  String get tool_always_accept_all_chats => 'All conversations';
+
+  @override
+  String get tool_always_accept_back => 'Back';
+
+  @override
+  String get auto_approved_tools_all_chats => 'Tools that run without asking';
+
+  @override
+  String get auto_approved_tools_this_chat =>
+      'Tools that run without asking in this conversation';
+
+  @override
+  String auto_approved_tool_remove(String tool) {
+    return 'Ask again before running $tool';
+  }
 
   @override
   String get server_type_help => '연결 세부정보를 입력하기 전에 공급자를 선택하세요.';
@@ -2270,6 +2511,10 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get server_authentication_required_desc_requesty =>
       'Requesty는 테스트하기 전에 API 키가 필요합니다.';
+
+  @override
+  String get server_authentication_required_desc_standard_compute =>
+      'Standard Compute는 테스트하기 전에 API 키가 필요합니다.';
 
   @override
   String get server_authentication_optional_desc =>
@@ -2356,7 +2601,28 @@ class AppLocalizationsKo extends AppLocalizations {
   String get model_note_hint => '이 모델에 대한 메모를 추가하세요…';
 
   @override
+  String get model_update_available => 'Update available';
+
+  @override
+  String get model_update_button => 'Update';
+
+  @override
   String get unload_models_before_load => '새 모델을 로드하기 전에 모든 모델을 언로드하세요.';
+
+  @override
+  String get settings_allow_background_downloads =>
+      'Allow background downloads';
+
+  @override
+  String get settings_allow_background_downloads_desc =>
+      'Continue downloading models when you switch apps or lock your screen.';
+
+  @override
+  String get settings_download_over_wifi_only => 'Download over WiFi only';
+
+  @override
+  String get settings_download_over_wifi_only_desc =>
+      'Only download models when an eligible WiFi or unmetered connection is available.';
 
   @override
   String get temp_chat_keyboard_incognito => '임시 채팅의 시크릿 키보드';
@@ -2647,10 +2913,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get stream_generation_time => '생성 시간';
 
   @override
+  String get stream_cost => 'Cost';
+
+  @override
+  String reply_cost_tooltip(String cost) {
+    return 'Estimated cost: $cost';
+  }
+
+  @override
   String get attach_image => '사진';
 
   @override
   String get attach_text_document => '문서';
+
+  @override
+  String get attach_shortcut_camera => '카메라';
 
   @override
   String get attach_shortcut_images => '사진';
@@ -2908,6 +3185,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get requesty_disclosure =>
+      '이 공급자를 연결하면 귀하의 채팅 메시지와 입력 내용이 해당 공급자의 서버로 전송됩니다. LocalMind는 대화를 추적하거나 저장하지 않습니다.';
+
+  @override
+  String get standard_compute_disclosure =>
       '이 공급자를 연결하면 귀하의 채팅 메시지와 입력 내용이 해당 공급자의 서버로 전송됩니다. LocalMind는 대화를 추적하거나 저장하지 않습니다.';
 
   @override
@@ -3174,6 +3455,29 @@ class AppLocalizationsKo extends AppLocalizations {
   String get default_system_prompt_hint => '당신은 도움이 되는 어시스턴트입니다…';
 
   @override
+  String get max_tokens_model_desc =>
+      'Response limit. This model has its own, and changing it here changes it for the model.';
+
+  @override
+  String get default_max_tokens => 'Default Max Tokens';
+
+  @override
+  String get default_max_tokens_desc =>
+      'The longest reply a model may write, thinking included. A chat or a model can have its own limit.';
+
+  @override
+  String get model_max_tokens_label => 'Max tokens for this model';
+
+  @override
+  String model_max_tokens_hint(int count) {
+    return 'Default ($count)';
+  }
+
+  @override
+  String get model_max_tokens_help =>
+      'Leave empty to use the default. A chat\'s own limit still wins.';
+
+  @override
   String background_generation_notice(String title) {
     return '\"$title\"에서 아직 답변을 생성 중입니다. 완료되면 여기서 보낼 수 있습니다. 탭하여 열기.';
   }
@@ -3300,105 +3604,199 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sidebar_section_app => '앱';
 
   @override
-  String get model_still_stopping => '모델을 중지하는 중입니다. 잠시 기다린 후 다시 시도해 주세요.';
+  String get add_models_button => '모델 추가';
 
   @override
-  String get localApiTitle => 'Local API';
+  String get curated_models_title => '추천 모델';
 
   @override
-  String get localApiIntro =>
-      'Use your loaded model in other apps with an OpenAI-compatible API. Start the server before switching apps.';
-
-  @override
-  String get localApiRunning => 'Local API is running';
-
-  @override
-  String get localApiStopped => 'Server stopped';
-
-  @override
-  String get localApiStarting => 'Starting server…';
-
-  @override
-  String get localApiStopping => 'Stopping server…';
-
-  @override
-  String get localApiRotating => 'Replacing API key…';
-
-  @override
-  String get localApiModelRequired =>
-      'Load a downloaded LiteRT or imported GGUF model first.';
-
-  @override
-  String get localApiInvalidPort => 'Enter a port from 1024 to 65535.';
-
-  @override
-  String get localApiStartFailed =>
-      'Android could not start the server. Try again while LocalMind is open.';
-
-  @override
-  String get localApiPortUnavailable =>
-      'Could not listen on this port. Try another port.';
-
-  @override
-  String get localApiKeyFailed => 'Could not access the API key.';
-
-  @override
-  String get localApiModelId => 'Model ID';
-
-  @override
-  String get localApiTextAndTools => 'Text and tool calls';
-
-  @override
-  String get localApiTextOnly => 'Text only';
-
-  @override
-  String get localApiPort => 'Port';
-
-  @override
-  String get localApiLan => 'Allow other devices on the local network';
-
-  @override
-  String get localApiLanHint =>
-      'Use this only on a trusted network. HTTP does not encrypt prompts or the API key.';
-
-  @override
-  String get localApiStart => 'Start server';
-
-  @override
-  String get localApiStop => 'Stop server';
-
-  @override
-  String get localApiUrl => 'Same-device base URL';
-
-  @override
-  String get localApiLanUrl => 'Local network base URL';
-
-  @override
-  String get localApiNoLan => 'No local network address is available.';
-
-  @override
-  String get localApiKey => 'API key';
-
-  @override
-  String get localApiShowKey => 'Show API key';
-
-  @override
-  String get localApiHideKey => 'Hide API key';
-
-  @override
-  String get localApiRotateKey => 'Replace API key';
-
-  @override
-  String get localApiRotateHint =>
-      'The current key will stop working. Update your connected apps with the new key.';
-
-  @override
-  String localApiCopy(String label) {
-    return 'Copy $label';
+  String curated_models_count(Object count) {
+    return '모델 $count개';
   }
 
   @override
-  String get localApiCopied => 'Copied to clipboard';
+  String get your_models_title => '내 모델';
+
+  @override
+  String your_models_count(Object count) {
+    return '$count개 추가됨';
+  }
+
+  @override
+  String get remove_model_from_list => '목록에서 삭제';
+
+  @override
+  String get delete_model_file_first => '먼저 모델 파일을 삭제하세요';
+
+  @override
+  String get add_model_title => '모델 추가';
+
+  @override
+  String get add_model_gguf_tab => 'GGUF';
+
+  @override
+  String get add_model_litert_tab => 'LiteRT';
+
+  @override
+  String get add_model_gguf_url_label => 'Hugging Face GGUF URL';
+
+  @override
+  String get add_model_litert_url_label => 'Hugging Face LiteRT URL';
+
+  @override
+  String get add_model_add_from_url => 'URL에서 추가';
+
+  @override
+  String get add_model_pick_local_file => '로컬 파일 선택';
+
+  @override
+  String get add_model_search_gguf => 'GGUF 모델 검색';
+
+  @override
+  String get add_model_search_litert => 'LiteRT 모델 검색';
+
+  @override
+  String get add_model_searching => '검색 중...';
+
+  @override
+  String get add_model_search => '검색';
+
+  @override
+  String get add_model_loading_files => '파일 불러오는 중...';
+
+  @override
+  String get add_model_cancel => '취소';
+
+  @override
+  String add_model_files_in(Object repo) {
+    return '$repo의 파일';
+  }
+
+  @override
+  String get add_model_no_gguf_files => 'GGUF 파일을 찾을 수 없습니다.';
+
+  @override
+  String get add_model_no_litert_files => 'LiteRT 파일을 찾을 수 없습니다.';
+
+  @override
+  String get add_model_added => '추가됨';
+
+  @override
+  String get add_model_add => '추가';
+
+  @override
+  String get add_model_gguf_added => 'GGUF 모델을 추가했습니다';
+
+  @override
+  String get add_model_litert_added => 'LiteRT 모델을 추가했습니다';
+
+  @override
+  String add_model_file_added(Object name) {
+    return '$name 추가됨';
+  }
+
+  @override
+  String get add_model_already_added => '이미 추가한 모델입니다';
+
+  @override
+  String get model_still_stopping => '모델을 중지하는 중입니다. 잠시 기다린 후 다시 시도해 주세요.';
+
+  @override
+  String get localApiTitle => '로컬 API';
+
+  @override
+  String get localApiIntro =>
+      'OpenAI 호환 API로 현재 불러온 모델을 다른 앱에서 사용하세요. 앱을 전환하기 전에 서버를 시작하세요.';
+
+  @override
+  String get localApiRunning => '로컬 API 실행 중';
+
+  @override
+  String get localApiStopped => '서버 중지됨';
+
+  @override
+  String get localApiStarting => '서버 시작 중…';
+
+  @override
+  String get localApiStopping => '서버 중지 중…';
+
+  @override
+  String get localApiRotating => 'API 키 교체 중…';
+
+  @override
+  String get localApiModelRequired =>
+      '먼저 다운로드한 LiteRT 모델이나 가져온 GGUF 모델을 불러오세요.';
+
+  @override
+  String get localApiInvalidPort => '1024~65535 사이의 포트를 입력하세요.';
+
+  @override
+  String get localApiStartFailed =>
+      'Android에서 서버를 시작할 수 없습니다. LocalMind를 열어 둔 상태에서 다시 시도하세요.';
+
+  @override
+  String get localApiPortUnavailable => '이 포트에서 연결을 수신할 수 없습니다. 다른 포트를 사용하세요.';
+
+  @override
+  String get localApiKeyFailed => 'API 키에 접근할 수 없습니다.';
+
+  @override
+  String get localApiModelId => '모델 ID';
+
+  @override
+  String get localApiTextAndTools => '텍스트 및 도구 호출';
+
+  @override
+  String get localApiTextOnly => '텍스트만';
+
+  @override
+  String get localApiPort => '포트';
+
+  @override
+  String get localApiLan => '로컬 네트워크의 다른 기기에서 접속 허용';
+
+  @override
+  String get localApiLanHint =>
+      '신뢰할 수 있는 네트워크에서만 사용하세요. HTTP는 프롬프트나 API 키를 암호화하지 않습니다.';
+
+  @override
+  String get localApiStart => '서버 시작';
+
+  @override
+  String get localApiStop => '서버 중지';
+
+  @override
+  String get localApiUrl => '이 기기에서 사용할 기본 URL';
+
+  @override
+  String get localApiLanUrl => '로컬 네트워크 기본 URL';
+
+  @override
+  String get localApiNoLan => '사용할 수 있는 로컬 네트워크 주소가 없습니다.';
+
+  @override
+  String get localApiKey => 'API 키';
+
+  @override
+  String get localApiShowKey => 'API 키 표시';
+
+  @override
+  String get localApiHideKey => 'API 키 숨기기';
+
+  @override
+  String get localApiRotateKey => 'API 키 교체';
+
+  @override
+  String get localApiRotateHint =>
+      '현재 키는 더 이상 작동하지 않습니다. 연결된 앱에서 새 키로 업데이트하세요.';
+
+  @override
+  String localApiCopy(String label) {
+    return '$label 복사';
+  }
+
+  @override
+  String get localApiCopied => '클립보드에 복사됨';
 
   @override
   String get image_generation => '이미지 생성';
@@ -3422,170 +3820,699 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get image_generation_unavailable =>
-      'This server or model does not expose a compatible Images API. Check the server URL and model ID.';
+      '이 서버 또는 모델은 호환되는 Images API를 제공하지 않습니다. 서버 URL과 모델 ID를 확인하세요.';
 
   @override
-  String get image_generation_auth =>
-      'Check the API key and whether it can access this image model.';
+  String get image_generation_auth => 'API 키와 이 키로 이미지 모델에 접근할 수 있는지 확인하세요.';
 
   @override
   String get image_generation_quota =>
-      'The provider reached its rate limit or quota. Check your account before retrying.';
+      '제공업체의 요청 한도 또는 할당량에 도달했습니다. 다시 시도하기 전에 계정을 확인하세요.';
 
   @override
   String get image_generation_rejected =>
-      'The provider rejected the image request. Check the prompt and try again.';
+      '제공업체가 이미지 요청을 거부했습니다. 프롬프트를 확인하고 다시 시도하세요.';
 
   @override
   String get image_generation_timeout =>
-      'Image generation timed out. Try again when the provider is available.';
+      '이미지 생성 시간이 초과되었습니다. 제공업체를 사용할 수 있을 때 다시 시도하세요.';
 
   @override
-  String get image_generation_invalid =>
-      'The provider returned an invalid or unsupported image.';
+  String get image_generation_invalid => '제공업체가 잘못되었거나 지원되지 않는 이미지를 반환했습니다.';
 
   @override
-  String get image_generation_failed =>
-      'Could not generate an image. Check the connection and try again.';
+  String get image_generation_failed => '이미지를 생성할 수 없습니다. 연결을 확인하고 다시 시도하세요.';
 
   @override
   String get image_generation_save_failed =>
-      'Could not save the generated image. Check available storage and try again.';
+      '생성한 이미지를 저장할 수 없습니다. 사용 가능한 저장 공간을 확인하고 다시 시도하세요.';
 
   @override
   String get image_generation_share => '이미지 공유';
 
   @override
-  String get download_tasks_title => 'Downloads';
+  String get onDeviceSearchModels => '모델 검색';
 
   @override
-  String get download_tasks_subtitle =>
-      'Hugging Face imports in progress or finished. Paused transfers resume from where they stopped.';
+  String get onDeviceSearching => '검색 중...';
 
   @override
-  String get download_state_queued => 'Queued';
+  String get onDeviceSearch => '검색';
 
   @override
-  String get download_state_running => 'Downloading';
+  String get onDeviceModelTypeBoth => '둘 다';
 
   @override
-  String get download_state_paused => 'Paused';
+  String get onDeviceModelTypeLitert => 'LiteRT';
 
   @override
-  String get download_state_failed => 'Failed';
+  String get onDeviceModelTypeGguf => 'Llama.cpp (GGUF)';
 
   @override
-  String get download_state_completed => 'Completed';
+  String get onDeviceModelTypeNone => '없음';
 
   @override
-  String get download_state_canceled => 'Canceled';
+  String get onDeviceModalityAll => '전체';
 
   @override
-  String get download_action_pause => 'Pause';
+  String get onDeviceModalityText => '텍스트';
 
   @override
-  String get download_action_resume => 'Resume';
+  String get onDeviceModalityVision => '비전';
 
   @override
-  String get download_action_cancel => 'Cancel';
+  String get onDeviceModalityAudio => '오디오';
 
   @override
-  String get download_action_retry => 'Retry';
+  String get onDeviceModalityEmbedding => '임베딩';
 
   @override
-  String get download_action_delete => 'Delete';
+  String get onDeviceModalityOmni => 'Omni';
 
   @override
-  String get gguf_import_queued_message =>
-      'import queued — track it under Downloads';
+  String get onDeviceModalityUnknown => 'Unknown';
 
   @override
-  String get download_auto_resume_title => 'Auto-resume downloads';
+  String get downloadBackgroundActive => 'Background';
 
   @override
-  String get download_auto_resume_desc =>
-      'When the app returns to the foreground or connectivity returns, downloads paused by the system resume automatically.';
+  String get downloadBackgroundDescription =>
+      'This download is managed by Android and may continue while LocalMind is closed. Android may pause or defer it depending on system conditions.';
 
   @override
-  String get os_background_downloads_title => 'OS background downloads';
+  String get downloadQueued => 'Queued';
 
   @override
-  String get os_background_downloads_desc =>
-      'Hand Hugging Face imports to the system downloader so they continue while the app is in the background (iOS / Android).';
+  String get downloadWaitingToRetry => 'Waiting to retry';
 
   @override
-  String tts_melo_desc(String size) {
-    return 'Melo TTS — 중국어·영어 이중 언어 음성입니다.\n$size 다운로드가 필요합니다.';
+  String get onDeviceEnterSearchTerm => 'Enter a search term';
+
+  @override
+  String get onDeviceFilters => 'Filters';
+
+  @override
+  String get onDeviceFramework => 'Framework';
+
+  @override
+  String get onDeviceModality => 'Modality';
+
+  @override
+  String get onDeviceParameterSize => 'Parameter size';
+
+  @override
+  String get onDeviceMinParam => '최소 B';
+
+  @override
+  String get onDeviceMaxParam => '최대 B';
+
+  @override
+  String get onDeviceIncludeUnknownSizes => '크기를 알 수 없는 모델 포함';
+
+  @override
+  String get onDeviceSplitModels => '분할 모델';
+
+  @override
+  String get onDeviceImportFromUrl => 'URL에서 가져오기';
+
+  @override
+  String get onDeviceImportFromDevice => 'Import from device';
+
+  @override
+  String get onDeviceAddModelFromUrl => 'URL에서 모델 추가';
+
+  @override
+  String get onDeviceHuggingFaceUrl => 'Hugging Face URL';
+
+  @override
+  String get onDeviceUpdateAvailable => '업데이트 사용 가능';
+
+  @override
+  String get onDeviceCheckForUpdates => '업데이트 확인';
+
+  @override
+  String get onDeviceAdded => '추가됨';
+
+  @override
+  String get onDeviceSplitModel => '모델 분할';
+
+  @override
+  String get onDevicePickGguf => 'GGUF 선택';
+
+  @override
+  String get onDevicePickLitert => 'LiteRT 선택';
+
+  @override
+  String onDeviceUnknownSizeHidden(int count) {
+    return '크기를 알 수 없는 모델 $count개 숨김';
   }
 
   @override
-  String tts_kokoro_desc(String size) {
-    return 'Kokoro TTS — 고품질 중국어·영어 음성(103명 화자)입니다.\n$size 다운로드가 필요합니다.';
+  String get onDeviceSortBy => '정렬 기준';
+
+  @override
+  String get onDeviceSortTrending => '인기';
+
+  @override
+  String get onDeviceSortMostLikes => '좋아요 많은 순';
+
+  @override
+  String get onDeviceSortMostDownloads => '다운로드 많은 순';
+
+  @override
+  String get onDeviceSortRecentlyCreated => '최근 생성순';
+
+  @override
+  String get onDeviceSortRecentlyUpdated => '최근 업데이트순';
+
+  @override
+  String get onDeviceSortMostParameters => '매개변수 많은 순';
+
+  @override
+  String get onDeviceSortLeastParameters => '매개변수 적은 순';
+
+  @override
+  String get onDeviceSortParamHint =>
+      '매개변수 정렬은 가장 많이 다운로드된 100개 일치 항목을 다시 정렬합니다';
+
+  @override
+  String get conversation_tags => '태그';
+
+  @override
+  String get conversation_tags_desc =>
+      '주제별로 채팅을 묶습니다. 채팅 하나에 폴더와 함께 여러 태그를 달 수 있습니다.';
+
+  @override
+  String get conversation_tags_add_hint => '태그를 입력하고 Enter를 누르세요';
+
+  @override
+  String get conversation_tags_existing => '내 태그';
+
+  @override
+  String get conversation_tags_add => '태그 추가';
+
+  @override
+  String get conversation_tags_edit => '태그 편집';
+
+  @override
+  String get turn_instruction_title => '다음 답변 지시';
+
+  @override
+  String get turn_instruction_desc => '다음 메시지에만 적용되며, 채팅 프롬프트에 더해집니다.';
+
+  @override
+  String get turn_instruction_hint => '예: 세 개의 글머리 기호로 답해 줘';
+
+  @override
+  String get turn_instruction_remove => '지시 삭제';
+
+  @override
+  String get turn_instruction_chip_label => '다음 답변:';
+
+  @override
+  String get read_images_on_device => '텍스트 전용 모델을 위해 사진 읽기';
+
+  @override
+  String get read_images_on_device_desc =>
+      '기기 내 모델이 이미지를 볼 수 없으면 사진 속 글자와 사물을 이 기기에서 읽어 텍스트로 보냅니다. 어떤 데이터도 휴대폰 밖으로 나가지 않습니다.';
+
+  @override
+  String get web_search_title => '웹 검색';
+
+  @override
+  String get web_search_enable_desc =>
+      '채팅에서 웹을 찾아볼 수 있게 합니다. 검색어는 선택한 제공자로 전송되고, 페이지는 이 기기에서 가져옵니다. 기본값은 꺼짐입니다.';
+
+  @override
+  String get web_search_provider => '검색 제공자';
+
+  @override
+  String get web_search_searxng_url => 'SearXNG 주소';
+
+  @override
+  String get web_search_searxng_hint => 'https://searx.example.com';
+
+  @override
+  String get web_search_searxng_help =>
+      '직접 운영하는 SearXNG 인스턴스를 사용하세요. settings.yml의 search → formats에서 JSON 형식을 켜 주세요.';
+
+  @override
+  String get web_search_api_key => 'API 키';
+
+  @override
+  String get web_search_api_key_saved => '키가 저장되어 있습니다. 바꾸려면 새 키를 입력하세요.';
+
+  @override
+  String get web_search_remove_key => '저장된 키 삭제';
+
+  @override
+  String get web_search_test => '검색 테스트';
+
+  @override
+  String web_search_test_ok(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '검색이 됩니다: 결과 $count개.',
+      zero: '검색은 되었지만 결과가 없습니다.',
+    );
+    return '$_temp0';
   }
 
   @override
-  String get open_source_licenses => 'Open Source Licenses';
+  String web_search_test_failed(String error) {
+    return '검색 실패: $error';
+  }
 
   @override
-  String get open_source_licenses_intro =>
-      'LocalMind is built on the work of other open-source projects. Their copyright notices and licences travel with the app and are listed below.';
+  String get web_search_tools_note =>
+      '도구를 쓰는 모델은 채팅에서 도구가 켜져 있으면 web.search와 web.fetch도 호출할 수 있습니다. 호출마다 직접 승인합니다.';
 
   @override
-  String get open_source_license_repository => 'Repository';
+  String get attach_search_web => '웹 검색';
 
   @override
-  String get open_source_license_license_text => 'License text';
+  String get attach_search_web_desc => '답하기 전에 이 메시지를 온라인에서 찾아보기';
 
   @override
-  String get privacy_policy_page_intro =>
-      'This is the summary of how LocalMind handles your data. The full policy is published together with the App Store listing.';
+  String get web_search_next_chip => '이 메시지에 웹 검색 켜짐';
 
   @override
-  String get privacy_policy_storage_title => 'Everything stays on this device';
+  String get web_search_next_off => '웹 검색 끄기';
 
   @override
-  String get privacy_policy_storage_body =>
-      'Your conversations, personas, settings, downloaded models and voices are stored locally on this device. The app has no account system and no server of its own, so nothing is uploaded by the app itself.';
+  String get gguf_mtp_only_file =>
+      '이 GGUF에는 전체 모델이 아닌 멀티 토큰 예측(MTP) 초안 레이어만 들어 있어 단독으로 실행할 수 없습니다. 대신 같은 저장소에서 기본 모델 파일을 다운로드하세요.';
 
   @override
-  String get privacy_policy_providers_title => 'Third-party model providers';
+  String get app_update_ready => '업데이트를 다운로드했습니다. 설치하려면 LocalMind를 다시 시작하세요.';
 
   @override
-  String get privacy_policy_providers_body =>
-      'When you connect Ollama, LM Studio, OpenRouter, Requesty, Ollama Cloud or any OpenAI-compatible endpoint, your prompts, attachments and uploaded files are sent directly to that provider so it can answer them. Cloud providers process that data under their own privacy policies and terms. API keys you enter are stored on this device and are sent only to the provider you configured.';
+  String get app_update_restart => '다시 시작';
 
   @override
-  String get privacy_policy_no_tracking_title => 'No analytics, no tracking';
+  String get server_type_stable_diffusion => 'Stable Diffusion';
 
   @override
-  String get privacy_policy_no_tracking_body =>
-      'LocalMind contains no analytics, advertising or crash-reporting SDK, and it does not read the advertising identifier of your device. Nothing about your usage is collected by the developers of this app.';
+  String get server_type_stable_diffusion_display => 'Stable Diffusion';
 
   @override
-  String get privacy_policy_permissions_title => 'Permissions';
+  String get add_server_stable_diffusion_subtitle =>
+      '--api 옵션으로 실행한 Automatic1111, Forge 또는 SD.Next 서버에 연결합니다. 해당 모델은 이미지 채팅과 그림 태그에서 이미지를 그립니다.';
 
   @override
-  String get privacy_policy_permissions_body =>
-      'Microphone, speech recognition, photo library, calendar, location and local network access are requested only when you use the feature that needs them, and each one can be revoked in the iOS Settings app.';
+  String get server_type_local_dream => 'Local Dream';
 
   @override
-  String get privacy_policy_network_title => 'Network access';
+  String get server_type_local_dream_display => 'Local Dream';
 
   @override
-  String get privacy_policy_network_body =>
-      'The app talks to the model servers you configure. Cleartext HTTP is allowed only for local networking, so a model server running on your own LAN can be reached over http://.';
+  String get add_server_local_dream_subtitle =>
+      'Connect to Local Dream on this device (127.0.0.1:8808 in Host Mode or :8081) or over LAN for NPU/GPU image generation.';
 
   @override
-  String get privacy_policy_children_title => 'Children';
+  String get stable_diffusion_options => '이미지 옵션';
 
   @override
-  String get privacy_policy_children_body =>
-      'LocalMind is not directed to children under 13, and it does not knowingly collect personal information from them.';
+  String get stable_diffusion_steps => '단계';
 
   @override
-  String get privacy_policy_hosted_title => 'Full policy';
+  String get stable_diffusion_width => '너비';
 
   @override
-  String get privacy_policy_hosted_body =>
-      'The hosted privacy policy URL that goes into the App Store Connect metadata is published together with the listing and is linked from this page once it is live.';
+  String get stable_diffusion_height => '높이';
+
+  @override
+  String get stable_diffusion_options_hint =>
+      '비워 두면 25단계, 512 × 512 크기가 사용됩니다.';
+
+  @override
+  String get picture_tags_title => '그림 태그';
+
+  @override
+  String get picture_tags_desc =>
+      '채팅 모델이 [picture]설명[/picture]을 작성해 답변에 그림을 추가할 수 있습니다. 선택한 이미지 모델이 각 그림을 그립니다.';
+
+  @override
+  String get picture_tags_enable => '답변에 그림 그리기';
+
+  @override
+  String get picture_tags_model => '이미지 모델';
+
+  @override
+  String get picture_tags_choose_model => '이미지 모델 선택';
+
+  @override
+  String get picture_tags_no_models =>
+      '이미지 모델을 찾을 수 없습니다. Stable Diffusion 서버를 추가하거나 OpenAI 호환 서버에 이미지 모델 ID를 추가하세요.';
+
+  @override
+  String get picture_tags_model_missing =>
+      '선택한 이미지 모델을 더 이상 사용할 수 없습니다. 다른 모델을 선택하세요.';
+
+  @override
+  String get picture_tag_drawing => '그림 그리는 중…';
+
+  @override
+  String get picture_tag_failed => '이 그림을 그릴 수 없습니다.';
+
+  @override
+  String get picture_tag_no_model => '이 그림을 그리려면 설정 › 그림 태그에서 이미지 모델을 선택하세요.';
+
+  @override
+  String get memory_title => '메모리';
+
+  @override
+  String get memory_intro =>
+      'LocalMind에 자신에 대해 한 번만 알려 주면 모든 채팅이 기억합니다. 메모리는 이 기기에 저장되고 각 채팅의 시스템 프롬프트에 추가되므로 대화하는 서버로 전송됩니다.';
+
+  @override
+  String get memory_enabled => '채팅에서 메모리 사용';
+
+  @override
+  String get memory_enabled_desc =>
+      '페르소나와 함께 프로필과 저장된 메모리를 모든 채팅에 추가합니다. 임시 채팅에서는 사용하지 않습니다.';
+
+  @override
+  String get memory_about_you => '나에 대해';
+
+  @override
+  String get memory_about_you_hint => '이름, 직업, 관심사, 선호하는 답변 방식…';
+
+  @override
+  String get memory_about_you_empty => '아직 없습니다. 탭하여 자신에 대해 몇 줄 적어 보세요.';
+
+  @override
+  String get memory_saved => '저장된 메모리';
+
+  @override
+  String get memory_empty => '아직 메모리가 없습니다. 모든 채팅이 기억할 사실을 추가하세요.';
+
+  @override
+  String get memory_add => '메모리 추가';
+
+  @override
+  String get memory_edit => '메모리 편집';
+
+  @override
+  String get memory_hint => '예: 저는 채식주의자입니다';
+
+  @override
+  String get memory_clear_all => '모두 잊기';
+
+  @override
+  String get memory_clear_all_confirm => '프로필과 저장된 모든 메모리를 삭제할까요? 되돌릴 수 없습니다.';
+
+  @override
+  String get nav_library => '라이브러리';
+
+  @override
+  String get library_title => '라이브러리';
+
+  @override
+  String get library_add => '문서 추가';
+
+  @override
+  String get library_empty_title => '내 문서 라이브러리';
+
+  @override
+  String get library_empty_body =>
+      'PDF, 메모, 텍스트 파일을 추가하세요. LocalMind가 이 기기에서 색인해 어떤 채팅에서든 활용할 수 있습니다.';
+
+  @override
+  String get library_search_hint => '라이브러리 검색';
+
+  @override
+  String get library_indexing => '문서 색인 중…';
+
+  @override
+  String library_passages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count개 단락',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String library_part(int number) {
+    return '파트 $number';
+  }
+
+  @override
+  String get library_delete_title => '문서를 제거할까요?';
+
+  @override
+  String library_delete_body(String name) {
+    return '\"$name\" 문서가 라이브러리에서 제거되고 이 기기에서 삭제됩니다.';
+  }
+
+  @override
+  String get library_remove => '제거';
+
+  @override
+  String library_added(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '문서 $count개를 추가했습니다',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String library_not_added(String names) {
+    return '추가하지 못함: $names';
+  }
+
+  @override
+  String get library_privacy_note =>
+      '문서는 이 기기에서만 색인되고 저장됩니다. 채팅에서 라이브러리를 사용하면 일치하는 단락이 해당 채팅의 모델로 전송되며, 이 모델은 서버에서 실행될 수 있습니다.';
+
+  @override
+  String get library_use_in_chat => '내 라이브러리 사용';
+
+  @override
+  String get library_use_in_chat_desc => '이 채팅의 모든 메시지마다 문서를 검색합니다';
+
+  @override
+  String get library_chip => '이 채팅에서 라이브러리 사용 중';
+
+  @override
+  String get library_chip_off => '라이브러리 사용 중지';
+
+  @override
+  String get gguf_diagnostics_copy => 'Copy GGUF diagnostics';
+
+  @override
+  String get gguf_diagnostics_copy_hint =>
+      'Share this report if on-device replies become slow. It holds timings and memory figures, not your messages.';
+
+  @override
+  String get gguf_diagnostics_copied => 'Diagnostics copied to the clipboard';
+
+  @override
+  String get web_search_save_and_test => '저장 후 테스트';
+
+  @override
+  String get web_search_api_key_hint => 'API 키 붙여넣기';
+
+  @override
+  String get web_search_replace_key_hint => '저장된 키를 바꾸려면 새 키를 붙여넣으세요';
+
+  @override
+  String get web_search_key_saved => 'API 키 저장됨';
+
+  @override
+  String web_search_get_key(String provider) {
+    return '$provider 키 받기';
+  }
+
+  @override
+  String get web_search_show_key => '키 보기';
+
+  @override
+  String get web_search_hide_key => '키 숨기기';
+
+  @override
+  String get sys_voice_title => 'Device voice';
+
+  @override
+  String get sys_voice_default => 'Default';
+
+  @override
+  String get sys_voice_default_desc => 'The voice your device chooses';
+
+  @override
+  String get sys_voice_quality_premium => 'Premium';
+
+  @override
+  String get sys_voice_quality_enhanced => 'Enhanced';
+
+  @override
+  String get sys_voice_quality_high => 'High quality';
+
+  @override
+  String get sys_voice_needs_internet => 'Needs internet';
+
+  @override
+  String get sys_voice_refresh => 'Refresh voices';
+
+  @override
+  String get sys_voice_preview => 'Preview voice';
+
+  @override
+  String get sys_voice_show_all => 'Show all languages and effects';
+
+  @override
+  String get sys_voice_show_less => 'Show fewer';
+
+  @override
+  String get sys_voice_empty => 'No voices found on this device';
+
+  @override
+  String get sys_voice_hint_title => 'Want a more natural voice?';
+
+  @override
+  String get sys_voice_hint_body =>
+      'Your device can download free, higher quality voices.';
+
+  @override
+  String get sys_voice_get_better => 'Get better voices';
+
+  @override
+  String get sys_voice_guide_title => 'Download better voices';
+
+  @override
+  String get sys_voice_guide_intro =>
+      'Enhanced and Premium voices sound far more natural than the default. They are free to download.';
+
+  @override
+  String get sys_voice_guide_step1 =>
+      'Open the Settings app and tap Accessibility.';
+
+  @override
+  String get sys_voice_guide_step2 => 'Tap Spoken Content, then Voices.';
+
+  @override
+  String get sys_voice_guide_step3 => 'Choose your language, then a voice.';
+
+  @override
+  String get sys_voice_guide_step4 =>
+      'Download an Enhanced or Premium version.';
+
+  @override
+  String get sys_voice_guide_step5 => 'Come back here and tap Refresh voices.';
+
+  @override
+  String get sys_voice_guide_done => 'Got it';
+
+  @override
+  String get tts_now_speaking => 'Now speaking';
+
+  @override
+  String get tts_device_default_voice => 'Device default';
+
+  @override
+  String get tts_try_your_own_text => 'Try your own text';
+
+  @override
+  String get tts_engines_title => 'Voice engines';
+
+  @override
+  String get tts_engine_device => 'Device voices';
+
+  @override
+  String get tts_badge_recommended => 'Recommended';
+
+  @override
+  String get tts_badge_builtin => 'Built-in · no download';
+
+  @override
+  String get tts_badge_smallest => 'Smallest';
+
+  @override
+  String get tts_engine_built_in => 'Built in';
+
+  @override
+  String tts_engine_spec_compact(String sizeMb, int voiceCount) {
+    return '$sizeMb MB · $voiceCount voices';
+  }
+
+  @override
+  String tts_use_engine_now(String engine) {
+    return 'Use $engine now';
+  }
+
+  @override
+  String tts_download_progress(String percent, String received, String total) {
+    return '$percent% · $received / $total MB';
+  }
+
+  @override
+  String tts_delete_engine(String name) {
+    return 'Delete $name';
+  }
+
+  @override
+  String get tts_more_options => 'More options';
+
+  @override
+  String tts_preview_voice_tooltip(String name) {
+    return 'Preview $name';
+  }
+
+  @override
+  String get tts_accent_us => '영어(미국)';
+
+  @override
+  String get tts_accent_uk => '영어(영국)';
+
+  @override
+  String get on_device_context_limit_error =>
+      'This message exceeded the on-device model\'s context limit. Try increasing Context Length in model settings (if supported by the model), shortening the message or tool output, or starting a new chat.';
+
+  @override
+  String on_device_context_length_limit(int tokens) {
+    return 'Model maximum: $tokens tokens';
+  }
+
+  @override
+  String get thinking_only_max_tokens_notice =>
+      'The model reached the max tokens limit while thinking and did not produce a final answer. Increase Max Tokens in chat settings or continue the reply.';
+
+  @override
+  String get thinking_only_no_answer_notice =>
+      'The model finished thinking without producing a final answer. Try regenerating or increasing Max Tokens.';
+
+  @override
+  String get limit_max_tokens => 'Limit max tokens';
+
+  @override
+  String get max_tokens_unlimited => 'Unlimited';
+
+  @override
+  String get limit_max_tokens_desc =>
+      'Turn off to let the server or model decide when to stop instead of capping each reply.';
+
+  @override
+  String setup_mounting_title(String model) {
+    return '$model 마운트 중';
+  }
+
+  @override
+  String get setup_mounting_desc => '모델을 메모리에 불러오는 중입니다. 처음에는 잠시 걸릴 수 있습니다.';
+
+  @override
+  String setup_mounted_title(String model) {
+    return '$model 준비 완료';
+  }
+
+  @override
+  String get setup_mounted_note =>
+      '저사양 기기에서는 처음에 반응이 다소 느릴 수 있습니다. 너무 느리면 다른 모델을 사용하거나 로컬 서버를 이용해 보세요.';
+
+  @override
+  String get setup_try_chatting => '채팅해 보기';
 }

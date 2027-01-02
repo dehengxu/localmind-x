@@ -5,9 +5,11 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:localmind/core/components/action_sheet.dart';
 import 'package:localmind/core/theme/colors.dart';
+import 'package:localmind/core/logger/app_logger.dart';
 import 'package:localmind/l10n/app_localizations.dart';
 import '../../../saved_messages/providers/saved_message_providers.dart';
 import '../../../tts/providers/tts_providers.dart' as tts;
+import '../../utils/cost_formatter.dart';
 import '../../providers/message_selection_provider.dart';
 
 /// Everything the message action row and the actions sheet need about one
@@ -25,6 +27,7 @@ class MessageActions {
     this.ttftMs,
     this.tokensPerSecond,
     this.stopReason,
+    this.costUsd,
     this.onCopy,
     this.onRetry,
     this.onDelete,
@@ -47,6 +50,7 @@ class MessageActions {
   final int? ttftMs;
   final double? tokensPerSecond;
   final String? stopReason;
+  final double? costUsd;
   final VoidCallback? onCopy;
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
@@ -77,14 +81,16 @@ Future<void> toggleMessageSpeech(WidgetRef ref, MessageActions actions) async {
     notifier.togglePauseResume();
     return;
   }
-  if (state.isSpeaking || state.isPaused) await notifier.stop();
   try {
+    if (state.isSpeaking || state.isPaused) await notifier.stop();
     await notifier.speak(
       actions.content,
       messageId: actions.messageId,
       conversationId: actions.conversationId,
     );
-  } catch (_) {}
+  } catch (error) {
+    Log.warning('Reading message aloud failed: $error');
+  }
 }
 
 Future<void> copyMessageText(
@@ -395,6 +401,13 @@ class MessageStatsFooter extends StatelessWidget {
         ),
       if (actions.stopReason?.isNotEmpty ?? false)
         (l10n.stream_stop_reason, actions.stopReason!),
+      if (actions.costUsd != null)
+        if (formatDetailedReplyCost(
+              actions.costUsd,
+              freeLabel: l10n.openrouter_pricing_free,
+            )
+            case final formattedCost?)
+          (l10n.stream_cost, formattedCost),
       (l10n.characters_label, '${actions.content.length}'),
     ];
 

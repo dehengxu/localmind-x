@@ -98,6 +98,8 @@ typedef _TtsStartWithVoiceDart =
       Pointer<llama_dart_tts_request>,
       Pointer<Char>,
     );
+typedef _TtsStartStreamingNative = _TtsStartWithVoiceNative;
+typedef _TtsStartStreamingDart = _TtsStartWithVoiceDart;
 typedef _TtsGetVoiceCountNative =
     Int32 Function(Pointer<mtmd_context>, Uint32, Pointer<Int32>);
 typedef _TtsGetVoiceCountDart =
@@ -120,6 +122,97 @@ typedef _TtsGetVoiceNameDart =
       int,
       Pointer<Size>,
     );
+
+typedef _AsrStreamApiVersionNative = Uint32 Function();
+typedef _AsrStreamApiVersionDart = int Function();
+typedef _AsrStreamSupportedModesNative = Uint32 Function();
+typedef _AsrStreamSupportedModesDart = int Function();
+typedef _AsrStreamParamsDefaultNative = llama_dart_asr_stream_params Function();
+typedef _AsrStreamParamsDefaultDart = llama_dart_asr_stream_params Function();
+typedef _AsrStreamGetInfoNative =
+    Int Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      Uint32,
+      Pointer<llama_dart_asr_stream_info>,
+    );
+typedef _AsrStreamGetInfoDart =
+    int Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      int,
+      Pointer<llama_dart_asr_stream_info>,
+    );
+typedef _AsrStreamInitNative =
+    Pointer<llama_dart_asr_stream> Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      Uint32,
+      Pointer<llama_dart_asr_stream_params>,
+      Pointer<Int>,
+    );
+typedef _AsrStreamInitDart =
+    Pointer<llama_dart_asr_stream> Function(
+      Pointer<llama_context>,
+      Pointer<mtmd_context>,
+      int,
+      Pointer<llama_dart_asr_stream_params>,
+      Pointer<Int>,
+    );
+typedef _AsrStreamFreeNative = Void Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamFreeDart = void Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamPushNative =
+    Int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<Float>,
+      Size,
+      Pointer<Size>,
+    );
+typedef _AsrStreamPushDart =
+    int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<Float>,
+      int,
+      Pointer<Size>,
+    );
+typedef _AsrStreamFinishNative = Int Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamFinishDart = int Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamStepNative =
+    Int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<llama_dart_asr_stream_progress>,
+    );
+typedef _AsrStreamStepDart =
+    int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<llama_dart_asr_stream_progress>,
+    );
+typedef _AsrStreamReadTextNative =
+    Int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<Char>,
+      Size,
+      Pointer<Size>,
+    );
+typedef _AsrStreamReadTextDart =
+    int Function(
+      Pointer<llama_dart_asr_stream>,
+      Pointer<Char>,
+      int,
+      Pointer<Size>,
+    );
+typedef _AsrStreamCancelNative = Void Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamCancelDart = void Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamSetCancelFlagNative =
+    Int Function(Pointer<llama_dart_asr_stream>, Pointer<Int8>);
+typedef _AsrStreamSetCancelFlagDart =
+    int Function(Pointer<llama_dart_asr_stream>, Pointer<Int8>);
+typedef _AsrStreamResetNative = Int Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamResetDart = int Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamLastErrorNative =
+    Pointer<Char> Function(Pointer<llama_dart_asr_stream>);
+typedef _AsrStreamLastErrorDart =
+    Pointer<Char> Function(Pointer<llama_dart_asr_stream>);
 typedef _GgmlBackendInitNative = ggml_backend_reg_t Function();
 typedef _GgmlBackendInitDart = ggml_backend_reg_t Function();
 typedef _GgmlBackendLoadAllNative = Void Function();
@@ -336,8 +429,10 @@ typedef _MtmdSupportVisionNative = Bool Function(Pointer<mtmd_context>);
 typedef _MtmdSupportVisionDart = bool Function(Pointer<mtmd_context>);
 typedef _MtmdSupportAudioNative = Bool Function(Pointer<mtmd_context>);
 typedef _MtmdSupportAudioDart = bool Function(Pointer<mtmd_context>);
-typedef _MtmdSupportVideoNative = Bool Function(Pointer<mtmd_context>);
-typedef _MtmdSupportVideoDart = bool Function(Pointer<mtmd_context>);
+typedef _MtmdHelperCapabilitiesNative =
+    mtmd_helper_cap Function(Pointer<llama_model>, Pointer<mtmd_context>);
+typedef _MtmdSupportVideoDart =
+    bool Function(Pointer<llama_model>, Pointer<mtmd_context>);
 typedef _MtmdBitmapFreeNative = Void Function(Pointer<mtmd_bitmap>);
 typedef _MtmdBitmapFreeDart = void Function(Pointer<mtmd_bitmap>);
 typedef _MtmdTokenizeNative =
@@ -627,4 +722,866 @@ external void _windowsGgmlBackendDevMemory(
   ggml_backend_dev_t device,
   Pointer<Size> free,
   Pointer<Size> total,
+);
+
+Pointer<NativeType> _ttsAssetSymbol(
+  String name, {
+  required bool isWindows,
+}) => switch (name) {
+  'llama_dart_tts_api_version' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsApiVersionNative>>(
+            _wrapperTtsApiVersion,
+          )
+        : Native.addressOf<NativeFunction<_TtsApiVersionNative>>(
+            _primaryTtsApiVersion,
+          ),
+  'llama_dart_tts_request_default' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsRequestDefaultNative>>(
+            _wrapperTtsRequestDefault,
+          )
+        : Native.addressOf<NativeFunction<_TtsRequestDefaultNative>>(
+            _primaryTtsRequestDefault,
+          ),
+  'llama_dart_tts_get_info' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetInfoNative>>(
+            _wrapperTtsGetInfo,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetInfoNative>>(
+            _primaryTtsGetInfo,
+          ),
+  'llama_dart_tts_init' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsInitNative>>(_wrapperTtsInit)
+        : Native.addressOf<NativeFunction<_TtsInitNative>>(_primaryTtsInit),
+  'llama_dart_tts_free' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsFreeNative>>(_wrapperTtsFree)
+        : Native.addressOf<NativeFunction<_TtsFreeNative>>(_primaryTtsFree),
+  'llama_dart_tts_start' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsStartNative>>(_wrapperTtsStart)
+        : Native.addressOf<NativeFunction<_TtsStartNative>>(_primaryTtsStart),
+  'llama_dart_tts_step' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsStepNative>>(_wrapperTtsStep)
+        : Native.addressOf<NativeFunction<_TtsStepNative>>(_primaryTtsStep),
+  'llama_dart_tts_cancel' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsCancelNative>>(_wrapperTtsCancel)
+        : Native.addressOf<NativeFunction<_TtsCancelNative>>(_primaryTtsCancel),
+  'llama_dart_tts_reset' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsResetNative>>(_wrapperTtsReset)
+        : Native.addressOf<NativeFunction<_TtsResetNative>>(_primaryTtsReset),
+  'llama_dart_tts_get_output_info' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetOutputInfoNative>>(
+            _wrapperTtsGetOutputInfo,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetOutputInfoNative>>(
+            _primaryTtsGetOutputInfo,
+          ),
+  'llama_dart_tts_read_pcm' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsReadPcmNative>>(
+            _wrapperTtsReadPcm,
+          )
+        : Native.addressOf<NativeFunction<_TtsReadPcmNative>>(
+            _primaryTtsReadPcm,
+          ),
+  'llama_dart_tts_last_error' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsLastErrorNative>>(
+            _wrapperTtsLastError,
+          )
+        : Native.addressOf<NativeFunction<_TtsLastErrorNative>>(
+            _primaryTtsLastError,
+          ),
+  'llama_dart_tts_set_cancel_flag' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsSetCancelFlagNative>>(
+            _wrapperTtsSetCancelFlag,
+          )
+        : Native.addressOf<NativeFunction<_TtsSetCancelFlagNative>>(
+            _primaryTtsSetCancelFlag,
+          ),
+  'llama_dart_tts_supported_model_types' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsSupportedModelTypesNative>>(
+            _wrapperTtsSupportedModelTypes,
+          )
+        : Native.addressOf<NativeFunction<_TtsSupportedModelTypesNative>>(
+            _primaryTtsSupportedModelTypes,
+          ),
+  'llama_dart_tts_get_info_ext' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetInfoExtNative>>(
+            _wrapperTtsGetInfoExt,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetInfoExtNative>>(
+            _primaryTtsGetInfoExt,
+          ),
+  'llama_dart_tts_init_ext' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsInitExtNative>>(
+            _wrapperTtsInitExt,
+          )
+        : Native.addressOf<NativeFunction<_TtsInitExtNative>>(
+            _primaryTtsInitExt,
+          ),
+  'llama_dart_tts_start_with_voice' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsStartWithVoiceNative>>(
+            _wrapperTtsStartWithVoice,
+          )
+        : Native.addressOf<NativeFunction<_TtsStartWithVoiceNative>>(
+            _primaryTtsStartWithVoice,
+          ),
+  'llama_dart_tts_start_streaming' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsStartStreamingNative>>(
+            _wrapperTtsStartStreaming,
+          )
+        : Native.addressOf<NativeFunction<_TtsStartStreamingNative>>(
+            _primaryTtsStartStreaming,
+          ),
+  'llama_dart_tts_get_voice_count' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetVoiceCountNative>>(
+            _wrapperTtsGetVoiceCount,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetVoiceCountNative>>(
+            _primaryTtsGetVoiceCount,
+          ),
+  'llama_dart_tts_get_voice_name' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_TtsGetVoiceNameNative>>(
+            _wrapperTtsGetVoiceName,
+          )
+        : Native.addressOf<NativeFunction<_TtsGetVoiceNameNative>>(
+            _primaryTtsGetVoiceName,
+          ),
+  'llama_dart_tts_eval_callback' =>
+    isWindows
+        ? Native.addressOf<
+            NativeFunction<ggml_backend_sched_eval_callbackFunction>
+          >(_wrapperTtsEvalCallback)
+        : Native.addressOf<
+            NativeFunction<ggml_backend_sched_eval_callbackFunction>
+          >(_primaryTtsEvalCallback),
+  _ => throw ArgumentError.value(name, 'name', 'Unknown TTS symbol'),
+};
+
+@Native<_TtsApiVersionNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_api_version',
+)
+external int _primaryTtsApiVersion();
+
+@Native<_TtsRequestDefaultNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_request_default',
+)
+external llama_dart_tts_request _primaryTtsRequestDefault();
+
+@Native<_TtsGetInfoNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_info',
+)
+external int _primaryTtsGetInfo(
+  Pointer<mtmd_context> mtmd,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsInitNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_init',
+)
+external Pointer<llama_dart_tts> _primaryTtsInit(
+  Pointer<llama_context> context,
+  Pointer<mtmd_context> mtmd,
+  Pointer<Int32> status,
+);
+
+@Native<_TtsFreeNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_free',
+)
+external void _primaryTtsFree(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsStartNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_start',
+)
+external int _primaryTtsStart(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+);
+
+@Native<_TtsStepNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_step',
+)
+external int _primaryTtsStep(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_progress> progress,
+);
+
+@Native<_TtsCancelNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_cancel',
+)
+external void _primaryTtsCancel(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsResetNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_reset',
+)
+external int _primaryTtsReset(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsGetOutputInfoNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_output_info',
+)
+external int _primaryTtsGetOutputInfo(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_output_info> info,
+);
+
+@Native<_TtsReadPcmNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_read_pcm',
+)
+external int _primaryTtsReadPcm(
+  Pointer<llama_dart_tts> tts,
+  int offset,
+  Pointer<Float> output,
+  int capacity,
+  Pointer<Size> written,
+);
+
+@Native<_TtsLastErrorNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_last_error',
+)
+external Pointer<Char> _primaryTtsLastError(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsSetCancelFlagNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_set_cancel_flag',
+)
+external int _primaryTtsSetCancelFlag(
+  Pointer<llama_dart_tts> tts,
+  Pointer<Int8> flag,
+);
+
+@Native<_TtsSupportedModelTypesNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_supported_model_types',
+)
+external int _primaryTtsSupportedModelTypes();
+
+@Native<_TtsGetInfoExtNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_info_ext',
+)
+external int _primaryTtsGetInfoExt(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsInitExtNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_init_ext',
+)
+external Pointer<llama_dart_tts> _primaryTtsInitExt(
+  Pointer<llama_context> context,
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<Int32> status,
+);
+
+@Native<_TtsStartWithVoiceNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_start_with_voice',
+)
+external int _primaryTtsStartWithVoice(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+  Pointer<Char> voice,
+);
+
+@Native<_TtsStartStreamingNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_start_streaming',
+)
+external int _primaryTtsStartStreaming(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+  Pointer<Char> voice,
+);
+
+@Native<_TtsGetVoiceCountNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_voice_count',
+)
+external int _primaryTtsGetVoiceCount(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<Int32> count,
+);
+
+@Native<_TtsGetVoiceNameNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_get_voice_name',
+)
+external int _primaryTtsGetVoiceName(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  int index,
+  Pointer<Char> name,
+  int capacity,
+  Pointer<Size> written,
+);
+
+@Native<ggml_backend_sched_eval_callbackFunction>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_tts_eval_callback',
+)
+external bool _primaryTtsEvalCallback(
+  Pointer<ggml_tensor> tensor,
+  bool ask,
+  Pointer<Void> userData,
+);
+
+@Native<_TtsApiVersionNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_api_version',
+)
+external int _wrapperTtsApiVersion();
+
+@Native<_TtsRequestDefaultNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_request_default',
+)
+external llama_dart_tts_request _wrapperTtsRequestDefault();
+
+@Native<_TtsGetInfoNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_info',
+)
+external int _wrapperTtsGetInfo(
+  Pointer<mtmd_context> mtmd,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsInitNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_init',
+)
+external Pointer<llama_dart_tts> _wrapperTtsInit(
+  Pointer<llama_context> context,
+  Pointer<mtmd_context> mtmd,
+  Pointer<Int32> status,
+);
+
+@Native<_TtsFreeNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_free',
+)
+external void _wrapperTtsFree(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsStartNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_start',
+)
+external int _wrapperTtsStart(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+);
+
+@Native<_TtsStepNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_step',
+)
+external int _wrapperTtsStep(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_progress> progress,
+);
+
+@Native<_TtsCancelNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_cancel',
+)
+external void _wrapperTtsCancel(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsResetNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_reset',
+)
+external int _wrapperTtsReset(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsGetOutputInfoNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_output_info',
+)
+external int _wrapperTtsGetOutputInfo(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_output_info> info,
+);
+
+@Native<_TtsReadPcmNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_read_pcm',
+)
+external int _wrapperTtsReadPcm(
+  Pointer<llama_dart_tts> tts,
+  int offset,
+  Pointer<Float> output,
+  int capacity,
+  Pointer<Size> written,
+);
+
+@Native<_TtsLastErrorNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_last_error',
+)
+external Pointer<Char> _wrapperTtsLastError(Pointer<llama_dart_tts> tts);
+
+@Native<_TtsSetCancelFlagNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_set_cancel_flag',
+)
+external int _wrapperTtsSetCancelFlag(
+  Pointer<llama_dart_tts> tts,
+  Pointer<Int8> flag,
+);
+
+@Native<_TtsSupportedModelTypesNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_supported_model_types',
+)
+external int _wrapperTtsSupportedModelTypes();
+
+@Native<_TtsGetInfoExtNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_info_ext',
+)
+external int _wrapperTtsGetInfoExt(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<llama_dart_tts_info> info,
+);
+
+@Native<_TtsInitExtNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_init_ext',
+)
+external Pointer<llama_dart_tts> _wrapperTtsInitExt(
+  Pointer<llama_context> context,
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<Int32> status,
+);
+
+@Native<_TtsStartWithVoiceNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_start_with_voice',
+)
+external int _wrapperTtsStartWithVoice(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+  Pointer<Char> voice,
+);
+
+@Native<_TtsStartStreamingNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_start_streaming',
+)
+external int _wrapperTtsStartStreaming(
+  Pointer<llama_dart_tts> tts,
+  Pointer<llama_dart_tts_request> request,
+  Pointer<Char> voice,
+);
+
+@Native<_TtsGetVoiceCountNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_voice_count',
+)
+external int _wrapperTtsGetVoiceCount(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  Pointer<Int32> count,
+);
+
+@Native<_TtsGetVoiceNameNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_get_voice_name',
+)
+external int _wrapperTtsGetVoiceName(
+  Pointer<mtmd_context> mtmd,
+  int acceptedTypes,
+  int index,
+  Pointer<Char> name,
+  int capacity,
+  Pointer<Size> written,
+);
+
+@Native<ggml_backend_sched_eval_callbackFunction>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_tts_eval_callback',
+)
+external bool _wrapperTtsEvalCallback(
+  Pointer<ggml_tensor> tensor,
+  bool ask,
+  Pointer<Void> userData,
+);
+
+Pointer<NativeType> _asrStreamAssetSymbol(
+  String name, {
+  required bool isWindows,
+}) => switch (name) {
+  'llama_dart_asr_stream_api_version' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamApiVersionNative>>(
+            _wrapperAsrStreamApiVersion,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamApiVersionNative>>(
+            _primaryAsrStreamApiVersion,
+          ),
+  'llama_dart_asr_stream_supported_modes' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamSupportedModesNative>>(
+            _wrapperAsrStreamSupportedModes,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamSupportedModesNative>>(
+            _primaryAsrStreamSupportedModes,
+          ),
+  'llama_dart_asr_stream_params_default' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamParamsDefaultNative>>(
+            _wrapperAsrStreamParamsDefault,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamParamsDefaultNative>>(
+            _primaryAsrStreamParamsDefault,
+          ),
+  'llama_dart_asr_stream_get_info' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamGetInfoNative>>(
+            _wrapperAsrStreamGetInfo,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamGetInfoNative>>(
+            _primaryAsrStreamGetInfo,
+          ),
+  'llama_dart_asr_stream_init' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamInitNative>>(
+            _wrapperAsrStreamInit,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamInitNative>>(
+            _primaryAsrStreamInit,
+          ),
+  'llama_dart_asr_stream_free' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamFreeNative>>(
+            _wrapperAsrStreamFree,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamFreeNative>>(
+            _primaryAsrStreamFree,
+          ),
+  'llama_dart_asr_stream_push' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamPushNative>>(
+            _wrapperAsrStreamPush,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamPushNative>>(
+            _primaryAsrStreamPush,
+          ),
+  'llama_dart_asr_stream_finish' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamFinishNative>>(
+            _wrapperAsrStreamFinish,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamFinishNative>>(
+            _primaryAsrStreamFinish,
+          ),
+  'llama_dart_asr_stream_step' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamStepNative>>(
+            _wrapperAsrStreamStep,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamStepNative>>(
+            _primaryAsrStreamStep,
+          ),
+  'llama_dart_asr_stream_read_text' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamReadTextNative>>(
+            _wrapperAsrStreamReadText,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamReadTextNative>>(
+            _primaryAsrStreamReadText,
+          ),
+  'llama_dart_asr_stream_cancel' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamCancelNative>>(
+            _wrapperAsrStreamCancel,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamCancelNative>>(
+            _primaryAsrStreamCancel,
+          ),
+  'llama_dart_asr_stream_set_cancel_flag' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamSetCancelFlagNative>>(
+            _wrapperAsrStreamSetCancelFlag,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamSetCancelFlagNative>>(
+            _primaryAsrStreamSetCancelFlag,
+          ),
+  'llama_dart_asr_stream_reset' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamResetNative>>(
+            _wrapperAsrStreamReset,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamResetNative>>(
+            _primaryAsrStreamReset,
+          ),
+  'llama_dart_asr_stream_last_error' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<_AsrStreamLastErrorNative>>(
+            _wrapperAsrStreamLastError,
+          )
+        : Native.addressOf<NativeFunction<_AsrStreamLastErrorNative>>(
+            _primaryAsrStreamLastError,
+          ),
+  _ => throw ArgumentError.value(name, 'name', 'Unknown ASR stream symbol'),
+};
+
+@Native<_AsrStreamApiVersionNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_api_version',
+)
+external int _primaryAsrStreamApiVersion();
+
+@Native<_AsrStreamSupportedModesNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_supported_modes',
+)
+external int _primaryAsrStreamSupportedModes();
+
+@Native<_AsrStreamParamsDefaultNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_params_default',
+)
+external llama_dart_asr_stream_params _primaryAsrStreamParamsDefault();
+
+@Native<_AsrStreamGetInfoNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_get_info',
+)
+external int _primaryAsrStreamGetInfo(
+  Pointer<llama_context> llama,
+  Pointer<mtmd_context> mtmd,
+  int acceptedModes,
+  Pointer<llama_dart_asr_stream_info> outInfo,
+);
+
+@Native<_AsrStreamInitNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_init',
+)
+external Pointer<llama_dart_asr_stream> _primaryAsrStreamInit(
+  Pointer<llama_context> llama,
+  Pointer<mtmd_context> mtmd,
+  int acceptedModes,
+  Pointer<llama_dart_asr_stream_params> params,
+  Pointer<Int> outStatus,
+);
+
+@Native<_AsrStreamFreeNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_free',
+)
+external void _primaryAsrStreamFree(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamPushNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_push',
+)
+external int _primaryAsrStreamPush(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Float> samples,
+  int sampleCount,
+  Pointer<Size> outAccepted,
+);
+
+@Native<_AsrStreamFinishNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_finish',
+)
+external int _primaryAsrStreamFinish(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamStepNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_step',
+)
+external int _primaryAsrStreamStep(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<llama_dart_asr_stream_progress> outProgress,
+);
+
+@Native<_AsrStreamReadTextNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_read_text',
+)
+external int _primaryAsrStreamReadText(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Char> out,
+  int capacity,
+  Pointer<Size> outLen,
+);
+
+@Native<_AsrStreamCancelNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_cancel',
+)
+external void _primaryAsrStreamCancel(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamSetCancelFlagNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_set_cancel_flag',
+)
+external int _primaryAsrStreamSetCancelFlag(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Int8> flag,
+);
+
+@Native<_AsrStreamResetNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_reset',
+)
+external int _primaryAsrStreamReset(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamLastErrorNative>(
+  assetId: 'package:llamadart/llamadart',
+  symbol: 'llama_dart_asr_stream_last_error',
+)
+external Pointer<Char> _primaryAsrStreamLastError(
+  Pointer<llama_dart_asr_stream> stream,
+);
+
+@Native<_AsrStreamApiVersionNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_api_version',
+)
+external int _wrapperAsrStreamApiVersion();
+
+@Native<_AsrStreamSupportedModesNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_supported_modes',
+)
+external int _wrapperAsrStreamSupportedModes();
+
+@Native<_AsrStreamParamsDefaultNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_params_default',
+)
+external llama_dart_asr_stream_params _wrapperAsrStreamParamsDefault();
+
+@Native<_AsrStreamGetInfoNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_get_info',
+)
+external int _wrapperAsrStreamGetInfo(
+  Pointer<llama_context> llama,
+  Pointer<mtmd_context> mtmd,
+  int acceptedModes,
+  Pointer<llama_dart_asr_stream_info> outInfo,
+);
+
+@Native<_AsrStreamInitNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_init',
+)
+external Pointer<llama_dart_asr_stream> _wrapperAsrStreamInit(
+  Pointer<llama_context> llama,
+  Pointer<mtmd_context> mtmd,
+  int acceptedModes,
+  Pointer<llama_dart_asr_stream_params> params,
+  Pointer<Int> outStatus,
+);
+
+@Native<_AsrStreamFreeNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_free',
+)
+external void _wrapperAsrStreamFree(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamPushNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_push',
+)
+external int _wrapperAsrStreamPush(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Float> samples,
+  int sampleCount,
+  Pointer<Size> outAccepted,
+);
+
+@Native<_AsrStreamFinishNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_finish',
+)
+external int _wrapperAsrStreamFinish(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamStepNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_step',
+)
+external int _wrapperAsrStreamStep(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<llama_dart_asr_stream_progress> outProgress,
+);
+
+@Native<_AsrStreamReadTextNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_read_text',
+)
+external int _wrapperAsrStreamReadText(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Char> out,
+  int capacity,
+  Pointer<Size> outLen,
+);
+
+@Native<_AsrStreamCancelNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_cancel',
+)
+external void _wrapperAsrStreamCancel(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamSetCancelFlagNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_set_cancel_flag',
+)
+external int _wrapperAsrStreamSetCancelFlag(
+  Pointer<llama_dart_asr_stream> stream,
+  Pointer<Int8> flag,
+);
+
+@Native<_AsrStreamResetNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_reset',
+)
+external int _wrapperAsrStreamReset(Pointer<llama_dart_asr_stream> stream);
+
+@Native<_AsrStreamLastErrorNative>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_asr_stream_last_error',
+)
+external Pointer<Char> _wrapperAsrStreamLastError(
+  Pointer<llama_dart_asr_stream> stream,
 );

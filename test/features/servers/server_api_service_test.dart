@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localmind/core/constants/app_constants.dart';
 import 'package:localmind/core/models/enums.dart';
+import 'package:localmind/core/storage/entities.dart';
 import 'package:localmind/features/servers/data/models/server.dart';
 import 'package:localmind/features/servers/data/server_api_service.dart';
 import 'dart:convert';
@@ -1330,6 +1332,302 @@ void main() {
       final models = await service.fetchModels(requestyServer);
 
       expect(models.map((m) => m.id), ['openai/gpt-4o-mini']);
+    });
+  });
+
+  group('ServerApiService - Stable Diffusion (Automatic1111)', () {
+    final sdServer = Server(
+      id: 'sd',
+      name: 'Forge',
+      type: ServerType.stableDiffusion,
+      host: '192.168.1.20',
+      port: 7860,
+      createdAt: DateTime.utc(2026),
+      lastConnectedAt: DateTime.utc(2026),
+    );
+
+    test('uses the sdapi endpoints and has no chat endpoint', () {
+      expect(sdServer.isImageOnly, isTrue);
+      expect(sdServer.chatEndpoint, isEmpty);
+      expect(
+        sdServer.modelsEndpoint,
+        'http://192.168.1.20:7860/sdapi/v1/sd-models',
+      );
+      expect(
+        sdServer.imageGenerationEndpoint,
+        'http://192.168.1.20:7860/sdapi/v1/txt2img',
+      );
+    });
+
+    test('lists every checkpoint as an image model', () async {
+      final service = ServerApiService(
+        Dio()
+          ..interceptors.add(
+            TestInterceptor([
+              {
+                'title': 'sd_xl_base_1.0.safetensors [31e35c80fc]',
+                'model_name': 'sd_xl_base_1.0',
+                'hash': '31e35c80fc',
+              },
+              {'title': 'dreamshaper_8.safetensors', 'model_name': ''},
+              {'title': '', 'model_name': ''},
+              'not a model',
+            ]),
+          ),
+      );
+
+      final models = await service.fetchModels(sdServer);
+      expect(models.map((m) => m.id), [
+        'sd_xl_base_1.0.safetensors [31e35c80fc]',
+        'dreamshaper_8.safetensors',
+      ]);
+      expect(models.map((m) => m.name), [
+        'sd_xl_base_1.0',
+        'dreamshaper_8.safetensors',
+      ]);
+      expect(models.every((m) => m.isImageGeneration), isTrue);
+      expect(models.every((m) => m.serverId == 'sd'), isTrue);
+    });
+
+    test('a non-list response is rejected', () {
+      expect(
+        () => ServerApiService.parseStableDiffusionModels({
+          'detail': 'Not Found',
+        }, sdServer),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('ServerApiService - Local Dream', () {
+    final hostModeServer = Server(
+      id: 'ld-host',
+      name: 'Local Dream',
+      type: ServerType.localDream,
+      host: '127.0.0.1',
+      port: AppConstants.localDreamControlDefaultPort,
+      createdAt: DateTime.utc(2026),
+      lastConnectedAt: DateTime.utc(2026),
+    );
+    final directServer = Server(
+      id: 'ld-direct',
+      name: 'Local Dream Direct',
+      type: ServerType.localDream,
+      host: '127.0.0.1',
+      port: AppConstants.localDreamGenerationDefaultPort,
+      createdAt: DateTime.utc(2026),
+      lastConnectedAt: DateTime.utc(2026),
+    );
+
+    test('computes Host Mode and Direct Mode endpoints', () {
+      expect(hostModeServer.isImageOnly, isTrue);
+      expect(hostModeServer.chatEndpoint, isEmpty);
+      expect(hostModeServer.localDreamControlBaseUrl, 'http://127.0.0.1:8808');
+      expect(
+        hostModeServer.localDreamGenerationBaseUrl,
+        'http://127.0.0.1:8081',
+      );
+      expect(
+        hostModeServer.localDreamHealthEndpoint,
+        'http://127.0.0.1:8081/health',
+      );
+      expect(hostModeServer.modelsEndpoint, 'http://127.0.0.1:8808/models');
+      expect(
+        hostModeServer.imageGenerationEndpoint,
+        'http://127.0.0.1:8081/generate',
+      );
+
+      expect(directServer.isImageOnly, isTrue);
+      expect(directServer.localDreamControlBaseUrl, isNull);
+      expect(directServer.modelsEndpoint, 'http://127.0.0.1:8081/health');
+      expect(
+        directServer.imageGenerationEndpoint,
+        'http://127.0.0.1:8081/generate',
+      );
+    });
+
+    test('parses Host Mode model catalog and rejects invalid JSON', () {
+      final models = ServerApiService.parseLocalDreamModels({
+        'models': [
+          {'id': 'sd15-qnn', 'name': 'SD 1.5 NPU'},
+          {'id': 'sdxl-qnn', 'name': ''},
+          {'id': '', 'name': 'Ignored'},
+          {'id': 'sd15-qnn', 'name': 'Duplicate'},
+          'not a map',
+        ],
+      }, hostModeServer);
+      expect(models.map((m) => m.id), ['sd15-qnn', 'sdxl-qnn']);
+      expect(models.map((m) => m.name), ['SD 1.5 NPU', 'sdxl-qnn']);
+      expect(models.every((m) => m.isImageGeneration), isTrue);
+      expect(models.every((m) => m.serverId == 'ld-host'), isTrue);
+
+      expect(
+        () => ServerApiService.parseLocalDreamModels({
+          'error': 'bad',
+        }, hostModeServer),
+        throwsFormatException,
+      );
+    });
+
+    test('falls back to direct :8081 /health when Host Mode is off', () async {
+      final requested = <String>[];
+      final service = ServerApiService(
+        Dio()
+          ..interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                requested.add(options.uri.toString());
+                if (options.uri.toString() == 'http://127.0.0.1:8808/models') {
+                  handler.reject(
+                    DioException(
+                      requestOptions: options,
+                      type: DioExceptionType.connectionError,
+                    ),
+                  );
+                  return;
+                }
+                handler.resolve(
+                  Response(requestOptions: options, statusCode: 200, data: ''),
+                );
+              },
+            ),
+          ),
+      );
+
+      final models = await service.fetchModels(hostModeServer);
+      expect(requested, [
+        'http://127.0.0.1:8808/models',
+        'http://127.0.0.1:8081/health',
+      ]);
+      expect(models.single.id, AppConstants.localDreamActiveModelId);
+      expect(models.single.isImageGeneration, isTrue);
+    });
+
+    test('ServerEntity.resolveServerType preserves localDream index', () {
+      expect(
+        ServerEntity.resolveServerType(
+          typeIndex: ServerType.localDream.index,
+          id: 'ld',
+          name: 'openrouter',
+          host: '127.0.0.1',
+          port: 8808,
+        ),
+        ServerType.localDream,
+      );
+    });
+  });
+
+  group('ServerApiService - Standard Compute model parsing', () {
+    late Server standardComputeServer;
+
+    setUp(() {
+      standardComputeServer = Server(
+        id: 'test-standard-compute',
+        name: 'Test Standard Compute',
+        type: ServerType.standardCompute,
+        host: '',
+        port: 443,
+        apiKey: 'test-key',
+        createdAt: DateTime.now(),
+        lastConnectedAt: DateTime.now(),
+      );
+    });
+
+    test('uses the Standard Compute endpoints', () {
+      expect(standardComputeServer.baseUrl, 'https://api.stdcmpt.com/v1');
+      expect(
+        standardComputeServer.chatEndpoint,
+        'https://api.stdcmpt.com/v1/chat/completions',
+      );
+      expect(
+        standardComputeServer.modelsEndpoint,
+        'https://api.stdcmpt.com/v1/models',
+      );
+      expect(standardComputeServer.displayAddress, 'api.stdcmpt.com');
+    });
+
+    test('connection check requires a key for the public catalog', () async {
+      final interceptor = RequestRecordingInterceptor();
+      final service = ServerApiService(Dio()..interceptors.add(interceptor));
+
+      expect(
+        await service.testConnection(
+          standardComputeServer.copyWith(apiKey: ''),
+        ),
+        isFalse,
+      );
+      expect(interceptor.requests, isEmpty);
+
+      expect(await service.testConnection(standardComputeServer), isTrue);
+      expect(
+        interceptor.requests.single.headers['Authorization'],
+        'Bearer test-key',
+      );
+    });
+
+    test('lists the routed model first and maps capabilities', () async {
+      final service = ServerApiService(
+        Dio()
+          ..interceptors.add(
+            RoutingInterceptor({
+              'GET https://api.stdcmpt.com/v1/models': {
+                'object': 'list',
+                'data': [
+                  {
+                    'id': 'deepseek/deepseek-v4-flash',
+                    'object': 'model',
+                    'display_name': 'DeepSeek V4 Flash',
+                    'context_length': 1000000,
+                    'architecture': {
+                      'input_modalities': ['text'],
+                      'output_modalities': ['text'],
+                    },
+                    'supported_parameters': ['tools', 'tool_choice'],
+                  },
+                  {
+                    'id': 'StandardCompute',
+                    'object': 'model',
+                    'context_length': 1000000,
+                    'supported_parameters': [
+                      'tools',
+                      'tool_choice',
+                      'reasoning',
+                    ],
+                  },
+                  {
+                    'id': 'example/image-only',
+                    'object': 'model',
+                    'architecture': {
+                      'input_modalities': ['text'],
+                      'output_modalities': ['image'],
+                    },
+                  },
+                ],
+              },
+            }),
+          ),
+      );
+      final models = await service.fetchModels(standardComputeServer);
+
+      expect(models.map((m) => m.id), [
+        'StandardCompute',
+        'deepseek/deepseek-v4-flash',
+      ]);
+
+      final routed = models.first;
+      expect(routed.name, 'StandardCompute');
+      expect(routed.serverType, ServerType.standardCompute);
+      expect(routed.contextLength, 1000000);
+      expect(routed.supportsVision, isTrue);
+      expect(routed.supportsToolUse, isTrue);
+      expect(routed.supportsReasoning, isTrue);
+      expect(routed.pricingLabel, isNull);
+
+      final pinned = models.last;
+      expect(pinned.name, 'DeepSeek V4 Flash');
+      expect(pinned.supportsVision, isFalse);
+      expect(pinned.supportsReasoning, isFalse);
+      expect(pinned.supportsToolUse, isTrue);
     });
   });
 

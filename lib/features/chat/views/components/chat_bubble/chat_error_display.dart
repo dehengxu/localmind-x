@@ -3,6 +3,21 @@ import 'package:localmind/features/chat/data/chat_api_error.dart';
 import 'package:localmind/features/chat/data/image_generation_service.dart';
 import 'package:localmind/l10n/app_localizations.dart';
 
+/// The user-facing wording for an image generation [failure].
+String imageGenerationFailureMessage(
+  AppLocalizations l10n,
+  ImageGenerationFailure failure,
+) => switch (failure) {
+  ImageGenerationFailure.unavailable => l10n.image_generation_unavailable,
+  ImageGenerationFailure.auth => l10n.image_generation_auth,
+  ImageGenerationFailure.quota => l10n.image_generation_quota,
+  ImageGenerationFailure.rejected => l10n.image_generation_rejected,
+  ImageGenerationFailure.timeout => l10n.image_generation_timeout,
+  ImageGenerationFailure.invalid => l10n.image_generation_invalid,
+  ImageGenerationFailure.failed => l10n.image_generation_failed,
+  ImageGenerationFailure.saveFailed => l10n.image_generation_save_failed,
+};
+
 class ChatErrorDisplay extends StatelessWidget {
   const ChatErrorDisplay({super.key, required this.errorMessage});
 
@@ -11,17 +26,10 @@ class ChatErrorDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final imageError = switch (ImageGenerationFailure.fromCode(errorMessage)) {
-      ImageGenerationFailure.unavailable => l10n.image_generation_unavailable,
-      ImageGenerationFailure.auth => l10n.image_generation_auth,
-      ImageGenerationFailure.quota => l10n.image_generation_quota,
-      ImageGenerationFailure.rejected => l10n.image_generation_rejected,
-      ImageGenerationFailure.timeout => l10n.image_generation_timeout,
-      ImageGenerationFailure.invalid => l10n.image_generation_invalid,
-      ImageGenerationFailure.failed => l10n.image_generation_failed,
-      ImageGenerationFailure.saveFailed => l10n.image_generation_save_failed,
-      null => null,
-    };
+    final failure = ImageGenerationFailure.fromCode(errorMessage);
+    final imageError = failure == null
+        ? null
+        : imageGenerationFailureMessage(l10n, failure);
     final parsed = ChatApiError.tryParse(errorMessage);
     if (parsed == null) {
       return Text(
@@ -39,6 +47,8 @@ class ChatErrorDisplay extends StatelessWidget {
         l10n.gguf_vision_not_supported_error,
       ChatApiError.onDeviceEngineFailedCode =>
         l10n.on_device_engine_failed_error,
+      ChatApiError.onDeviceContextLimitExceededCode =>
+        l10n.on_device_context_limit_error,
       _ => parsed.message,
     };
 

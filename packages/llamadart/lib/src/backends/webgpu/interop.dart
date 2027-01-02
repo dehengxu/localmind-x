@@ -9,6 +9,9 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   /// Creates a bridge instance.
   external factory LlamaWebGpuBridge([WebGpuBridgeConfig? config]);
 
+  /// Initializes the selected core before any model request.
+  external JSPromise<JSAny?>? preflightCore();
+
   /// Loads a GGUF model from a URL.
   external JSPromise<JSAny?>? loadModelFromUrl(
     String url, [
@@ -25,6 +28,12 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   external JSPromise<JSAny?>? evictModelFromCache(
     String url, [
     WebGpuCacheOptions? options,
+  ]);
+
+  /// Checks for a committed cache record for every shard of [url].
+  external JSPromise<JSBoolean> isModelCached(
+    String url, [
+    WebGpuCacheQueryOptions? options,
   ]);
 
   /// Generates completion output for a prompt.
@@ -47,7 +56,10 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   external JSPromise<JSAny?>? unloadDraftModel();
 
   /// Loads multimodal projector from URL/path.
-  external JSPromise<JSAny?>? loadMultimodalProjector(String url);
+  external JSPromise<JSAny?>? loadMultimodalProjector(
+    String url, [
+    WebGpuProjectorLoadOptions? options,
+  ]);
 
   /// Unloads multimodal projector if loaded.
   external JSPromise<JSAny?>? unloadMultimodalProjector();
@@ -176,12 +188,62 @@ extension type WebGpuBridgeConfig._(JSObject _) implements JSObject {
     @JS('coreModuleUrl') JSString? coreModuleUrl,
     @JS('coreModuleUrlMem64') JSString? coreModuleUrlMem64,
     bool? preferMemory64,
+    bool? allowSingleThreadCore,
     int? threadPoolSize,
     @JS('allowAutoRemoteFetchBackend') bool? allowAutoRemoteFetchBackend,
     int? remoteFetchThresholdBytes,
     int? remoteFetchChunkBytes,
     int? logLevel,
     JSObject? logger,
+  });
+
+  /// Controls staging when set. Omitting the key keeps the browser default.
+  external set jsBackedModelStaging(bool value);
+}
+
+/// Static capabilities on the JS bridge constructor.
+extension type WebGpuBridgeConstructor._(JSObject _) implements JSObject {
+  /// Whether the bridge supports cache queries and cached projector loads.
+  external JSAny? get supportsModelCacheQuery;
+
+  /// Whether the bridge honors JS-backed staging and checks worker/core support.
+  external JSAny? get supportsJsBackedModelStaging;
+
+  /// Whether the bridge offers a core preflight before model loading.
+  external JSAny? get supportsCorePreflight;
+}
+
+/// Fields from the selected core that are safe to report in runtime notes.
+extension type WebGpuCorePreflightResult._(JSObject _) implements JSObject {
+  /// The selected variant, `wasm32` or `memory64`.
+  external JSAny? get variant;
+
+  /// The selected core's threading mode.
+  external JSAny? get threading;
+
+  /// Whether initialization switched to a fallback core.
+  external JSAny? get fallback;
+
+  /// The bridge's fallback reason, when available.
+  external JSAny? get fallbackReason;
+}
+
+/// Model cache query options.
+@JS()
+@anonymous
+extension type WebGpuCacheQueryOptions._(JSObject _) implements JSObject {
+  /// Selects the cache to query.
+  external factory WebGpuCacheQueryOptions({required String cacheName});
+}
+
+/// Multimodal projector cache options.
+@JS()
+@anonymous
+extension type WebGpuProjectorLoadOptions._(JSObject _) implements JSObject {
+  /// Selects whether the bridge reads or writes its projector cache.
+  external factory WebGpuProjectorLoadOptions({
+    required bool useCache,
+    required String cacheName,
   });
 }
 
@@ -299,6 +361,17 @@ extension type WebGpuThinkingBudgetOptions._(JSObject _) implements JSObject {
     @JS('endTag') required String endTag,
     @JS('forcedMessage') required String forcedMessage,
   });
+
+  /// Ordered natural delimiters for a template-derived budget.
+  external set naturalEndTags(JSArray<JSString> value);
+
+  /// Index of the natural delimiter to replay into a paused tool grammar.
+  external set grammarReplayEndIndex(int value);
+
+  /// `false` keeps the grammar applied inside a reasoning block; set only
+  /// when the loaded core reports `thinkingBudgetPauseGrammar`.
+  @JS('pauseGrammar')
+  external set pauseGrammar(bool value);
 }
 
 /// Completion options reported by `getCompletionCapabilities`.
@@ -316,6 +389,13 @@ extension type WebGpuCompletionCapabilities._(JSObject _) implements JSObject {
   /// Whether the loaded core applies `thinkingBudget`.
   @JS('thinkingBudget')
   external JSAny? get thinkingBudget;
+
+  /// Whether the loaded core applies template-derived natural ends.
+  external JSAny? get thinkingBudgetMultiEnd;
+
+  /// Whether the loaded core applies `thinkingBudget.pauseGrammar`.
+  @JS('thinkingBudgetPauseGrammar')
+  external JSAny? get thinkingBudgetPauseGrammar;
 
   /// Whether the loaded core counts the prompt in its penalty window and
   /// applies `penaltyPromptTokens`.

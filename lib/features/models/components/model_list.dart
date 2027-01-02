@@ -1,6 +1,8 @@
 import 'package:hugeicons/hugeicons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:localmind/core/logger/app_logger.dart';
 import 'package:localmind/core/providers/app_providers.dart';
 import 'package:localmind/features/chat/providers/chat_params_providers.dart';
 import 'package:localmind/features/chat/providers/model_loading_providers.dart';
@@ -12,7 +14,9 @@ import 'package:localmind/features/models/data/models/model_info.dart';
 import 'package:localmind/features/models/providers/model_metadata_providers.dart';
 import 'package:localmind/features/models/providers/model_picker_providers.dart';
 import 'package:localmind/features/models/utils/model_instance_utils.dart';
+import 'package:localmind/features/models/utils/model_sort_utils.dart';
 import 'package:localmind/features/servers/providers/server_providers.dart';
+import 'package:localmind/features/settings/data/models/app_settings.dart';
 import 'package:localmind/l10n/app_localizations.dart';
 import 'model_tile.dart';
 
@@ -64,37 +68,11 @@ class _ModelListState extends ConsumerState<ModelList> {
   List<ModelInfo> _sortedModels(List<ModelInfo> models) {
     final metadata = ref.watch(modelMetadataProvider);
     final sortOption = ref.watch(modelSortOptionProvider);
-    final sorted = List<ModelInfo>.from(models);
-
-    int byName(ModelInfo a, ModelInfo b) =>
-        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
-
-    switch (sortOption) {
-      case ModelSortOption.favorites:
-        sorted.sort((a, b) {
-          final aFavorite = metadata[a.id]?.isFavorite ?? false;
-          final bFavorite = metadata[b.id]?.isFavorite ?? false;
-          if (aFavorite != bFavorite) return aFavorite ? -1 : 1;
-          return byName(a, b);
-        });
-      case ModelSortOption.nameAsc:
-        sorted.sort(byName);
-      case ModelSortOption.sizeAsc:
-        sorted.sort((a, b) {
-          final size = (a.fileSize ?? 0).compareTo(b.fileSize ?? 0);
-          return size != 0 ? size : byName(a, b);
-        });
-      case ModelSortOption.sizeDesc:
-        sorted.sort((a, b) {
-          final size = (b.fileSize ?? 0).compareTo(a.fileSize ?? 0);
-          return size != 0 ? size : byName(a, b);
-        });
-      case ModelSortOption.contextDesc:
-        sorted.sort((a, b) {
-          final ctx = (b.contextLength ?? 0).compareTo(a.contextLength ?? 0);
-          return ctx != 0 ? ctx : byName(a, b);
-        });
-    }
+    final sorted = sortPickerModels(
+      models,
+      sortOption,
+      isFavorite: (model) => metadata[model.id]?.isFavorite ?? false,
+    );
 
     final selectedId = widget.selectedModelId;
     if (selectedId != null) {
@@ -108,10 +86,34 @@ class _ModelListState extends ConsumerState<ModelList> {
     return sorted;
   }
 
+  /// Runs [action], logging a failure and showing a snackbar instead of
+  /// letting it reach the zone's crash handler.
+  Future<void> _guard(
+    BuildContext context,
+    AppLocalizations l10n,
+    Future<void> Function() action,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await action();
+    } catch (error) {
+      Log.warning('Model action failed: $error');
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.error_with_message(error.toString()))),
+      );
+    }
+  }
+
   Future<void> _showModelOptions(BuildContext context, ModelInfo model) async {
     final l10n = AppLocalizations.of(context)!;
     final metadata = ref.read(modelMetadataProvider)[model.id];
     final noteController = TextEditingController(text: metadata?.note ?? '');
+    final modelMaxTokens = ref
+        .read(settingsProvider)
+        .maxTokensForModel(widget.serverId, model.id);
+    // The field keeps its text here: a controller would be disposed while
+    // the closing sheet still shows the focused field.
+    var maxTokensEntry = modelMaxTokens?.toString() ?? '';
 
     await showModalBottomSheet<void>(
       context: context,
@@ -157,14 +159,16 @@ class _ModelListState extends ConsumerState<ModelList> {
                   ),
                   onTap: () async {
                     final notifier = ref.read(settingsProvider.notifier);
-                    if (isDefaultModel) {
-                      notifier.clearDefaultModel();
-                    } else {
-                      notifier.setDefaultModel(
-                        serverId: widget.serverId,
-                        modelId: model.id,
-                      );
-                    }
+                    await _guard(ctx, l10n, () async {
+                      if (isDefaultModel) {
+                        notifier.clearDefaultModel();
+                      } else {
+                        notifier.setDefaultModel(
+                          serverId: widget.serverId,
+                          modelId: model.id,
+                        );
+                      }
+                    });
                     if (ctx.mounted) Navigator.pop(ctx);
                   },
                 ),
@@ -178,12 +182,40 @@ class _ModelListState extends ConsumerState<ModelList> {
                   ),
                   title: Text(l10n.model_favorite_toggle),
                   onTap: () async {
-                    await ref
-                        .read(modelMetadataProvider.notifier)
-                        .toggleFavorite(model.id);
+                    await _guard(ctx, l10n, () {
+                      return ref
+                          .read(modelMetadataProvider.notifier)
+                          .toggleFavorite(model.id);
+                    });
                     if (ctx.mounted) Navigator.pop(ctx);
                   },
                 ),
+                if (!model.isImageGeneration) ...[
+                  TextFormField(
+                    key: const ValueKey('model_max_tokens'),
+                    initialValue: maxTokensEntry,
+                    onChanged: (text) => maxTokensEntry = text,
+                    keyboardType: TextInputType.number,
+                    // The length limit keeps the entry a number the app
+                    // can read: one too long to parse would count as empty
+                    // and remove the model's limit.
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(
+                        AppSettings.maxTokensDigits,
+                      ),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: l10n.model_max_tokens_label,
+                      hintText: l10n.model_max_tokens_hint(settings.maxTokens),
+                      helperText: l10n.model_max_tokens_help,
+                      helperMaxLines: 2,
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: noteController,
                   decoration: InputDecoration(
@@ -204,9 +236,20 @@ class _ModelListState extends ConsumerState<ModelList> {
                     const SizedBox(width: 8),
                     FilledButton(
                       onPressed: () async {
-                        await ref
-                            .read(modelMetadataProvider.notifier)
-                            .setNote(model.id, noteController.text);
+                        await _guard(ctx, l10n, () async {
+                          // An empty field returns the model to the app
+                          // default.
+                          ref
+                              .read(settingsProvider.notifier)
+                              .setModelMaxTokens(
+                                widget.serverId,
+                                model.id,
+                                int.tryParse(maxTokensEntry.trim()),
+                              );
+                          await ref
+                              .read(modelMetadataProvider.notifier)
+                              .setNote(model.id, noteController.text);
+                        });
                         if (ctx.mounted) Navigator.pop(ctx);
                       },
                       child: Text(l10n.save),
@@ -466,7 +509,7 @@ class _ModelListState extends ConsumerState<ModelList> {
                     final settings = ref.read(settingsProvider);
                     final contextLength = ref
                         .read(chatParamsProvider)
-                        .contextLength;
+                        .requestedContextLength;
 
                     if (settings.unloadModelsBeforeLoad) {
                       final instances = await ref.read(

@@ -1,3 +1,59 @@
+## 0.20.8
+
+- Update the installation example to core `0.20.8`. Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-7`.
+
+## 0.20.7
+
+- Update the installation example to core `0.20.7`. Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-7`.
+
+## 0.20.6
+
+- Update the installation example to core `0.20.6`. Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-7`.
+
+## 0.20.5
+
+- Update the Apple SwiftPM runtime to `leehack/litert-lm-native@v0.19.1-7` to fix duplicate tokens and wrong arithmetic on macOS Metal. Requires core `>=0.20.5 <0.21.0`.
+
+## 0.20.4
+
+- Update the Apple SwiftPM runtime to `leehack/litert-lm-native@v0.19.1-6` to fix Qwen3.5 engine reuse on macOS CPU and Metal. Requires core `>=0.20.4 <0.21.0`.
+
+## 0.20.3
+
+- Update the installation example to core `0.20.3`. Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-5`.
+
+## 0.20.2
+
+- Update the installation example to core `0.20.2`. Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-5`.
+
+## 0.20.1
+
+- Refresh README installation guidance for core `0.20.1`; Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-5`.
+
+## 0.20.0
+
+- Pair with core `>=0.20.0 <0.21.0` and refresh README installation guidance for core `0.20.0`; Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-5`.
+
+## 0.19.11
+
+- Refresh README installation guidance for core `0.19.11`; Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-5`.
+
+## 0.19.10
+
+- Updated Apple SwiftPM native pin to `leehack/litert-lm-native@v0.19.1-5`.
+- Refresh README installation guidance for core `0.19.10`.
+- Pair with core `>=0.19.10 <0.20.0`.
+
+## 0.19.9
+
+- Refresh README installation guidance for core `0.19.9`.
+- Pair with core `>=0.19.9 <0.20.0`; Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-4`.
+
+## 0.19.8
+
+- Refresh README installation guidance for core `0.19.8`.
+- Pair with core `>=0.19.8 <0.20.0`; Apple SwiftPM stays pinned to `leehack/litert-lm-native@v0.19.1-4`.
+
 ## 0.19.7
 
 - Refresh README installation guidance for core `0.19.7`.

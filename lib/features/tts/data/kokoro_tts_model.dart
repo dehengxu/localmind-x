@@ -1,51 +1,37 @@
-import '../../../core/models/enums.dart';
-import 'tts_bundle.dart';
+/// The Kokoro-82M English bundle (v0.19, int8) published by sherpa-onnx.
+class KokoroTtsModel {
+  const KokoroTtsModel._();
 
-/// sherpa-onnx `kokoro-int8-multi-lang-v1_1`: bilingual (zh + en) Kokoro-82M
-/// int8 bundle, 103 speakers, espeak-ng-data phonemization with comma-joined
-/// per-language lexicons and zh rule FSTs for date/number/phone reading.
-class KokoroTtsModel implements TtsBundleDescriptor {
-  const KokoroTtsModel();
+  static const String bundleDirName = 'kokoro-int8-en-v0_19';
+  static const String modelFileName = 'model.int8.onnx';
+  static const String voicesFileName = 'voices.bin';
+  static const String tokensFileName = 'tokens.txt';
+  static const String dataDirName = 'espeak-ng-data';
 
-  static const KokoroTtsModel instance = KokoroTtsModel();
+  static const String tarballUrl =
+      'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$bundleDirName.tar.bz2';
 
-  @override
-  EngineId get engine => EngineId.kokoro;
+  /// Size of the .tar.bz2 archive, as served by the release.
+  static const int totalSizeBytes = 103248205;
 
-  @override
-  String get bundleDirName => 'kokoro-int8-multi-lang-v1_1';
+  static const String displayName = 'Kokoro 82M (English, int8)';
+}
 
-  @override
-  String get tarballUrl =>
-      'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/'
-      '$bundleDirName.tar.bz2';
+class KokoroTtsFileProgress {
+  final String fileName;
+  final int receivedBytes;
+  final int totalBytes;
+  final bool isComplete;
 
-  // Verified against the actual release asset: 147,052,523 bytes.
-  @override
-  int get totalSizeBytes => 147052523;
+  const KokoroTtsFileProgress({
+    required this.fileName,
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.isComplete,
+  });
 
-  @override
-  String get modelFileName => 'model.int8.onnx';
-
-  @override
-  String get tokensFileName => 'tokens.txt';
-
-  @override
-  List<String> get requiredFileNames => [
-    modelFileName,
-    tokensFileName,
-    'voices.bin',
-    'lexicon-us-en.txt',
-    'lexicon-zh.txt',
-  ];
-
-  @override
-  List<String> get requiredDirNames => ['espeak-ng-data'];
-
-  @override
-  List<String> get ruleFstFileNames => [
-    'date-zh.fst',
-    'number-zh.fst',
-    'phone-zh.fst',
-  ];
+  double get fraction {
+    if (totalBytes <= 0) return 0;
+    return (receivedBytes / totalBytes).clamp(0.0, 1.0);
+  }
 }

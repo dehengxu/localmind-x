@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import '../../core/exceptions.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/inference/generation_usage.dart';
 import '../backend.dart';
 import '../native_token_stream_batcher.dart';
+import 'image_token_cap.dart';
 import 'llama_cpp_service.dart';
 import 'worker_messages.dart';
 
@@ -20,6 +22,14 @@ ErrorResponse _toErrorResponse(Object error) {
 
   if (error is LlamaArgumentException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.argument);
+  }
+  if (error is LlamaGpuMemoryFitException) {
+    return ErrorResponse(
+      error.message,
+      kind: WorkerErrorKind.gpuMemoryFit,
+      gpuMemoryFitReport: error.report,
+      details: error.details,
+    );
   }
   if (error is LlamaModelException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.model);
@@ -49,6 +59,14 @@ ErrorResponse _toErrorResponse(Object error) {
   }
   if (error is LlamaTextToSpeechException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.textToSpeech);
+  }
+  if (error is LlamaSpeechTranscriptTruncatedException) {
+    return ErrorResponse(
+      messageFor(error),
+      kind: WorkerErrorKind.speechTranscriptTruncated,
+      transcriptLimit: error.limit,
+      partialTranscript: error.partialTranscript,
+    );
   }
   if (error is LlamaSpeechException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.speech);
@@ -97,6 +115,9 @@ void runLlamaWorkerForTesting(
   Future<void> activeGenerate = Future<void>.value();
   Completer<void>? activeTextToSpeech;
   var pendingTextToSpeech = 0;
+  int? activeAsrSessionId;
+  SendPort? activeAsrEventPort;
+  Completer<void>? activeAsrOperation;
 
   Future<bool> waitForActiveGenerate({Duration? timeout}) async {
     try {
@@ -131,10 +152,58 @@ void runLlamaWorkerForTesting(
     }
   }
 
+  Future<bool> cancelAndWaitForActiveAsrStream({
+    Duration? timeout,
+    bool notifyParent = false,
+  }) async {
+    final eventPort = notifyParent ? activeAsrEventPort : null;
+    service.cancelAsrStream();
+    try {
+      final operation = activeAsrOperation?.future ?? Future<void>.value();
+      if (timeout == null) {
+        await operation;
+      } else {
+        await operation.timeout(timeout);
+      }
+      service.closeAsrStreamIfIdle();
+      if (!service.hasActiveAsrStream) {
+        activeAsrSessionId = null;
+        activeAsrEventPort = null;
+      }
+      if (notifyParent && eventPort != null) {
+        eventPort.send(
+          ErrorResponse(
+            'Live speech recognition was cancelled.',
+            kind: WorkerErrorKind.speech,
+          ),
+        );
+      }
+      return true;
+    } on TimeoutException {
+      return false;
+    } catch (_) {
+      service.closeAsrStreamIfIdle();
+      if (!service.hasActiveAsrStream) {
+        activeAsrSessionId = null;
+        activeAsrEventPort = null;
+      }
+      if (notifyParent && eventPort != null) {
+        eventPort.send(
+          ErrorResponse(
+            'Live speech recognition was cancelled.',
+            kind: WorkerErrorKind.speech,
+          ),
+        );
+      }
+      return true;
+    }
+  }
+
   receivePort.listen((message) async {
     if (message is DisposeRequest) {
       shuttingDown = true;
       service.cancelTextToSpeech();
+      service.cancelAsrStream();
       // Let any in-flight generation observe the cancel flag and finish
       // emitting its terminal response before we dispose native resources.
       final generationStopped = await waitForActiveGenerate(
@@ -143,10 +212,13 @@ void runLlamaWorkerForTesting(
       final synthesisStopped = await waitForActiveTextToSpeech(
         timeout: disposeActiveGenerateTimeout,
       );
+      final asrStopped = await cancelAndWaitForActiveAsrStream(
+        timeout: disposeActiveGenerateTimeout,
+      );
       // If native generation wedges, acknowledge dispose and exit the worker
       // instead of hanging the caller forever. Skipping service.dispose() leaks
       // native handles only in this edge case, but avoids use-after-free.
-      if (generationStopped && synthesisStopped) {
+      if (generationStopped && synthesisStopped && asrStopped) {
         try {
           service.dispose();
         } catch (e) {
@@ -163,6 +235,29 @@ void runLlamaWorkerForTesting(
 
     if (message is TextToSpeechCancelRequest) {
       service.cancelTextToSpeech();
+      return;
+    }
+
+    if (message is AsrStreamCancelRequest) {
+      if (activeAsrSessionId != message.sessionId) {
+        message.sendPort.send(DoneResponse());
+        return;
+      }
+      service.cancelAsrStream(message.sessionId);
+      final operation = activeAsrOperation?.future;
+      if (operation != null) {
+        try {
+          await operation;
+        } catch (_) {}
+      }
+      if (activeAsrSessionId == message.sessionId) {
+        service.closeAsrStreamIfIdle(message.sessionId);
+        if (!service.hasActiveAsrStream) {
+          activeAsrSessionId = null;
+          activeAsrEventPort = null;
+        }
+      }
+      message.sendPort.send(DoneResponse());
       return;
     }
 
@@ -235,6 +330,9 @@ void runLlamaWorkerForTesting(
           case ModelFreeRequest():
             await waitForActiveGenerate();
             await waitForActiveTextToSpeech();
+            if (service.activeAsrStreamModelHandle == message.modelHandle) {
+              await cancelAndWaitForActiveAsrStream(notifyParent: true);
+            }
             service.freeModel(message.modelHandle);
             message.sendPort.send(DoneResponse());
 
@@ -260,6 +358,9 @@ void runLlamaWorkerForTesting(
           case ContextFreeRequest():
             await waitForActiveGenerate();
             await waitForActiveTextToSpeech();
+            if (service.activeAsrStreamContextHandle == message.contextHandle) {
+              await cancelAndWaitForActiveAsrStream(notifyParent: true);
+            }
             service.freeContext(message.contextHandle);
             message.sendPort.send(DoneResponse());
 
@@ -395,6 +496,152 @@ void runLlamaWorkerForTesting(
               }
             }
 
+          case AsrStreamSupportRequest():
+            final reason = await service.asrStreamUnsupportedReason(
+              message.contextHandle,
+              message.mmContextHandle,
+            );
+            message.sendPort.send(AsrStreamSupportResponse(reason));
+
+          case AsrStreamStartRequest():
+            if (activeAsrSessionId != null || service.hasActiveAsrStream) {
+              throw LlamaStateException(
+                'A live speech recognition session is already active.',
+              );
+            }
+            if (activeTextToSpeech != null) {
+              throw LlamaStateException(
+                'Cannot start live speech recognition while text-to-speech is '
+                'active.',
+              );
+            }
+            activeAsrSessionId = message.sessionId;
+            activeAsrEventPort = message.eventPort;
+            final op = Completer<void>();
+            activeAsrOperation = op;
+            try {
+              await service.startAsrStream(
+                message.sessionId,
+                message.contextHandle,
+                message.mmContextHandle,
+                message.cancelFlagAddress,
+                onText: (confirmedText, acceptedSamples) {
+                  message.eventPort.send(
+                    AsrStreamTextResponse(
+                      sessionId: message.sessionId,
+                      confirmedText: confirmedText,
+                      acceptedSamples: acceptedSamples,
+                    ),
+                  );
+                },
+              );
+              message.sendPort.send(
+                AsrStreamStartedResponse(message.sessionId),
+              );
+            } catch (_) {
+              if (!service.hasActiveAsrStream &&
+                  activeAsrSessionId == message.sessionId) {
+                activeAsrSessionId = null;
+                activeAsrEventPort = null;
+              }
+              rethrow;
+            } finally {
+              if (identical(activeAsrOperation, op)) {
+                activeAsrOperation = null;
+              }
+              op.complete();
+            }
+
+          case AsrStreamPushRequest():
+            if (activeAsrSessionId != message.sessionId ||
+                !service.hasActiveAsrStream) {
+              throw LlamaStateException(
+                'Live speech recognition session ${message.sessionId} is not '
+                'active.',
+              );
+            }
+            if (activeAsrOperation != null) {
+              throw LlamaStateException(
+                'Another live speech recognition operation is already in '
+                'progress.',
+              );
+            }
+            final op = Completer<void>();
+            activeAsrOperation = op;
+            try {
+              final bytes = message.pcm.materialize().asUint8List();
+              if (bytes.lengthInBytes !=
+                  message.sampleCount * Float32List.bytesPerElement) {
+                throw LlamaAudioFormatException(
+                  'Live speech recognition PCM payload length mismatch.',
+                );
+              }
+              final samples = Float32List.view(
+                bytes.buffer,
+                bytes.offsetInBytes,
+                message.sampleCount,
+              );
+              final accepted = await service.pushAsrPcm(
+                message.sessionId,
+                message.sampleOffset,
+                samples,
+              );
+              message.sendPort.send(
+                AsrStreamPushAckResponse(message.sessionId, accepted),
+              );
+            } finally {
+              if (identical(activeAsrOperation, op)) {
+                activeAsrOperation = null;
+              }
+              if (!service.hasActiveAsrStream &&
+                  activeAsrSessionId == message.sessionId) {
+                activeAsrSessionId = null;
+                activeAsrEventPort = null;
+              }
+              op.complete();
+            }
+
+          case AsrStreamFinishRequest():
+            if (activeAsrSessionId != message.sessionId ||
+                !service.hasActiveAsrStream) {
+              throw LlamaStateException(
+                'Live speech recognition session ${message.sessionId} is not '
+                'active.',
+              );
+            }
+            if (activeAsrOperation != null) {
+              throw LlamaStateException(
+                'Another live speech recognition operation is already in '
+                'progress.',
+              );
+            }
+            final op = Completer<void>();
+            activeAsrOperation = op;
+            try {
+              final result = await service.finishAsrStream(
+                message.sessionId,
+                message.expectedTotalSamples,
+              );
+              message.sendPort.send(
+                AsrStreamFinishResponse(
+                  sessionId: message.sessionId,
+                  finalText: result.finalText,
+                  acceptedSamples: result.acceptedSamples,
+                  consumedSamples: result.consumedSamples,
+                ),
+              );
+            } finally {
+              if (identical(activeAsrOperation, op)) {
+                activeAsrOperation = null;
+              }
+              if (!service.hasActiveAsrStream &&
+                  activeAsrSessionId == message.sessionId) {
+                activeAsrSessionId = null;
+                activeAsrEventPort = null;
+              }
+              op.complete();
+            }
+
           case GenerationCapabilitiesRequest():
             final capabilities = service.generationCapabilities(
               message.modelHandle,
@@ -437,6 +684,9 @@ void runLlamaWorkerForTesting(
           case RerankRequest():
             await waitForActiveGenerate();
             await waitForActiveTextToSpeech();
+            if (service.activeAsrStreamContextHandle == message.contextHandle) {
+              await cancelAndWaitForActiveAsrStream(notifyParent: true);
+            }
             message.sendPort.send(
               RerankResponse(
                 service.rerank(
@@ -548,6 +798,11 @@ void runLlamaWorkerForTesting(
             final layers = service.getResolvedGpuLayers();
             message.sendPort.send(ResolvedGpuLayersResponse(layers));
 
+          case GpuMemoryFitReportRequest():
+            message.sendPort.send(
+              GpuMemoryFitReportResponse(service.getGpuMemoryFitReport()),
+            );
+
           case PerformanceContextRequest():
             final perf = service.getPerformanceContext(message.contextHandle);
             if (perf == null) {
@@ -584,12 +839,17 @@ void runLlamaWorkerForTesting(
             final handle = service.createMultimodalContext(
               message.modelHandle,
               message.mmProjPath,
+              imageMaxTokens: await readImageTokenCap(message.mmProjPath),
             );
             message.sendPort.send(HandleResponse(handle));
 
           case MultimodalContextFreeRequest():
             await waitForActiveGenerate();
             await waitForActiveTextToSpeech();
+            if (service.activeAsrStreamMmContextHandle ==
+                message.mmContextHandle) {
+              await cancelAndWaitForActiveAsrStream(notifyParent: true);
+            }
             service.freeMultimodalContext(message.mmContextHandle);
             message.sendPort.send(DoneResponse());
 

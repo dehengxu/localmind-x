@@ -1,4 +1,4 @@
-import 'package:flutter_gemma/flutter_gemma.dart' as gemma;
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localmind/core/inference/local_inference.dart';
@@ -104,6 +104,7 @@ class _Runtime extends OnDeviceGemmaService {
     String? systemInstruction,
     List<gemma.Tool> tools = const [],
     bool? supportImage,
+    int? maxTokens,
   }) async {
     expect(supportImage, isFalse);
     if (sessions.isEmpty) {

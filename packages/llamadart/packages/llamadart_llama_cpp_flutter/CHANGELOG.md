@@ -1,3 +1,57 @@
+## 0.20.8
+
+- Update the installation example to core `0.20.8`. Apple SwiftPM stays pinned to `leehack/llamadart-native@v1.0.0-4`.
+
+## 0.20.7
+
+- Update the installation example to core `0.20.7`. Apple SwiftPM stays pinned to `leehack/llamadart-native@v1.0.0-4`.
+
+## 0.20.6
+
+- Update the installation example to core `0.20.6`. Apple SwiftPM stays pinned to `leehack/llamadart-native@v1.0.0-4`.
+
+## 0.20.5
+
+- Update the installation example to core `0.20.5`. Apple SwiftPM stays pinned to `leehack/llamadart-native@v1.0.0-4`.
+
+## 0.20.4
+
+- Update the Apple SwiftPM runtime to `leehack/llamadart-native@v1.0.0-4` for Qwen3-Coder XML thinking-budget ends. Requires core `>=0.20.4 <0.21.0`.
+
+## 0.20.3
+
+- Update the installation example to core `0.20.3`. Apple SwiftPM stays pinned to `leehack/llamadart-native@v1.0.0-3`.
+
+## 0.20.2
+
+- Pair with core `>=0.20.2 <0.21.0` and update the Apple SwiftPM pin to `leehack/llamadart-native@v1.0.0-3` ([#2087](https://github.com/leehack/llamadart/pull/2087)).
+
+## 0.20.1
+
+- Pair with core `>=0.20.1 <0.21.0`; update Apple SwiftPM native pin to `leehack/llamadart-native@v1.0.0-2`.
+- Refresh README installation guidance for core `0.20.1`.
+
+## 0.20.0
+
+- Pair with core `>=0.20.0 <0.21.0`; update Apple SwiftPM native pin to `leehack/llamadart-native@v1.0.0-1`.
+- Refresh README installation guidance for core `0.20.0`.
+
+## 0.19.11
+
+- Refresh README installation guidance for core `0.19.11`; Apple SwiftPM stays pinned to `leehack/llamadart-native@v0.9.0`.
+
+## 0.19.10
+
+- Refresh README installation guidance for core `0.19.10`; Apple SwiftPM stays pinned to `leehack/llamadart-native@v0.9.0`.
+
+## 0.19.9
+
+- Refresh README installation guidance for core `0.19.9`; Apple SwiftPM stays pinned to `leehack/llamadart-native@v0.9.0`.
+
+## 0.19.8
+
+- Refresh README installation guidance for core `0.19.8`; Apple SwiftPM stays pinned to `leehack/llamadart-native@v0.9.0`.
+
 ## 0.19.7
 
 - Refresh README installation guidance for core `0.19.7`; Apple SwiftPM stays pinned to `leehack/llamadart-native@v0.9.0`.

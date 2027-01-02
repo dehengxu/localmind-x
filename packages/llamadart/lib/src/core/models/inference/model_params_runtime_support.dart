@@ -22,9 +22,11 @@ List<String> modelParamsUnsupportedBy(
       if (!params.useMmap) 'useMmap=false',
       if (params.useMlock) 'useMlock',
       ..._moeExpertFields(params),
+      if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     ] else ...[
       if (params.preferMemory64 != null) 'preferMemory64',
       if (params.modelBytesHint != null) 'modelBytesHint',
+      if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
     ],
   ],
   LlamaRuntime.liteRtLm => [
@@ -54,8 +56,10 @@ List<String> modelParamsUnsupportedBy(
     if (params.ropeFrequencyBase != null) 'ropeFrequencyBase',
     if (params.ropeFrequencyScale != null) 'ropeFrequencyScale',
     ..._moeExpertFields(params),
+    if (params.gpuMemoryFit != null) 'gpuMemoryFit',
     if (params.preferMemory64 != null) 'preferMemory64',
     if (params.modelBytesHint != null) 'modelBytesHint',
+    if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
   ],
 };
 
@@ -118,13 +122,15 @@ String unsupportedModelParamsMessage(
     (LlamaRuntime.llamaCpp, false) =>
       'llama.cpp does not apply these ModelParams natively: $fields. The '
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
-          'preferMemory64 and modelBytesHint only to llama.cpp on the Web. '
+          'preferMemory64, modelBytesHint and jsBackedModelStaging only to '
+          'llama.cpp on the Web. '
           'Leave them unset for this model.',
     (LlamaRuntime.llamaCpp, true) =>
       'llama.cpp on the Web does not apply these ModelParams: $fields. The '
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
-          'the Web runtime neither memory-maps nor locks model weights nor '
-          'keeps MoE experts in host memory. Leave them unset for this model.',
+          'the Web runtime neither memory-maps nor locks model weights, keeps '
+          'MoE experts in host memory, nor fits a load to free GPU memory. '
+          'Leave them unset for this model.',
     (LlamaRuntime.liteRtLm, false) =>
       'LiteRtLmBackend does not support llama.cpp-specific ModelParams: '
           '$fields. Supported LiteRT-LM load options are contextSize, '

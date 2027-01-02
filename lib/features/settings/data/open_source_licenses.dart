@@ -31,12 +31,12 @@ const List<OpenSourceLicense> openSourceLicenses = <OpenSourceLicense>[
     licenseUrl: 'https://github.com/ggml-org/llama.cpp/blob/master/LICENSE',
   ),
   OpenSourceLicense(
-    name: 'flutter_gemma',
+    name: 'flutter_edge_ai',
     licenseName: 'MIT',
     copyright: 'Copyright (c) 2024 Sasha Denisov',
-    repositoryUrl: 'https://github.com/DenisovAV/flutter_gemma',
+    repositoryUrl: 'https://github.com/DenisovAV/flutter_edge_ai',
     licenseUrl:
-        'https://github.com/DenisovAV/flutter_gemma/blob/main/packages/flutter_gemma_litertlm/LICENSE',
+        'https://github.com/DenisovAV/flutter_edge_ai/blob/main/LICENSE',
   ),
   OpenSourceLicense(
     name: 'audio_service',

@@ -23,6 +23,7 @@ import 'handlers/deepseek_v3_handler.dart';
 import 'handlers/ling3_handler.dart';
 import 'handlers/hermes_handler.dart';
 import 'handlers/qwen3_coder_xml_handler.dart';
+import 'resolved_thinking_budget.dart';
 import 'response_format.dart';
 import 'tool_call_grammar_utils.dart';
 import 'tool_schema_utils.dart';
@@ -691,6 +692,13 @@ class ChatTemplateEngine {
   ///
   /// Output that a PEG [parser] cannot parse, or that is nested too deeply to
   /// parse, throws [LlamaInferenceException].
+  ///
+  /// When [tools] has a `ToolDefinition.fromJsonSchema` tool, a final parse also
+  /// throws [LlamaInferenceException] for a call to an undeclared name, for a
+  /// malformed or incomplete call, and for arguments of a schema tool that do
+  /// not match its schema. Calls to
+  /// `ToolParam` tools are returned as parsed, as is every call when no tool has
+  /// a schema, so check the name before invoking one.
   static ChatParseResult parse(
     int formatIndex,
     String output, {
@@ -815,6 +823,9 @@ class ChatTemplateEngine {
               parse,
               exact: _traitsOf(formatIndex).thoughtStartsReplyExactly,
             )
+          : thinkingForcedOpen &&
+                _traitsOf(formatIndex).keepsForcedThoughtVerbatim
+          ? withForcedThoughtVerbatim(parse, isPartial: isPartial)
           : parse();
     } on StackOverflowError catch (_, stackTrace) {
       // PEG rules recurse once per nesting level of model-controlled output.
@@ -1019,28 +1030,35 @@ class ChatTemplateEngine {
   /// the [thinkingTagsFor] value. With [ThinkingBudget.endTag] omitted, a
   /// format whose template closes a thought with a line break, such as
   /// Qwen3-Coder XML, appends that prefix to [ThinkingBudget.forcedMessage],
-  /// as llama.cpp does. A caller-set end tag is left as given.
+  /// as llama.cpp does. An omitted end tag with the XML format also permits
+  /// natural closure at `<tool_call>`. With only a format index, this helper
+  /// selects the XML family's defaults even for plain Qwen3-Coder. A
+  /// caller-set end tag, including `</think>`, requests a single end.
+  ///
+  /// In raw generation, the opener is replayed once into a paused lazy
+  /// grammar with a word, pattern, or full-pattern trigger whose value is
+  /// exactly `<tool_call>`. Eager replay requires the XML tool grammar and
+  /// `root` selected by `LlamaEngine.create` with `ToolChoice.required`.
+  ///
+  /// Multiple ends require llamadart-native `v1.0.0-4` or WebGPU bridge
+  /// assets `v0.1.87+` with a core reporting `thinkingBudgetMultiEnd`.
   ///
   /// Set [rendersPrompt] to false for a backend that takes chat messages and
-  /// closes the thought itself, which rejects a forced message: only the
-  /// line-break prefix is skipped, and a [ThinkingBudget.forcedMessage] you
+  /// closes the thought itself. The line-break prefix and alternate ends
+  /// are skipped, and a [ThinkingBudget.forcedMessage] you
   /// set is kept as given. [formatIndex] follows the [thinkingTagsFor] rules.
   static ThinkingBudget resolveThinkingBudget(
     int formatIndex,
     ThinkingBudget budget, {
     bool rendersPrompt = true,
   }) {
-    final tags = thinkingTagsFor(formatIndex);
-    final closePrefix = rendersPrompt && budget.endTag == null
-        ? budgetThoughtClosePrefix(formatIndex)
-        : '';
-    return ThinkingBudget(
-      maxTokens: budget.maxTokens,
-      startTag: budget.startTag ?? tags.startTag,
-      endTag: budget.endTag ?? tags.endTag,
-      forcedMessage: closePrefix.isEmpty
-          ? budget.forcedMessage
-          : '${budget.forcedMessage ?? ''}$closePrefix',
+    if (formatIndex >= 0 && rendersPrompt && budget is ResolvedThinkingBudget) {
+      return budget;
+    }
+    return resolveTemplateThinkingBudget(
+      formatIndex,
+      budget,
+      rendersPrompt: rendersPrompt,
     );
   }
 
@@ -1155,12 +1173,29 @@ class ChatTemplateEngine {
     if (supportsSystemRole) {
       if (messages.isNotEmpty && messages.first.role == LlamaChatRole.system) {
         final first = messages.first;
-        if (first.content.trim() == instruction.trim()) {
+        if (first.content.contains(instruction)) {
           return messages;
         }
+        final parts = first.parts;
+        if (parts.every(
+          (part) => part is LlamaTextContent && part.text.trim().isEmpty,
+        )) {
+          return <LlamaChatMessage>[
+            first.copyWith(content: instruction),
+            ...messages.skip(1),
+          ];
+        }
 
+        final last = parts.last;
         return <LlamaChatMessage>[
-          first.copyWith(content: instruction),
+          first.copyWith(
+            parts: last is LlamaTextContent
+                ? [
+                    ...parts.take(parts.length - 1),
+                    LlamaTextContent('${last.text}\n\n$instruction'),
+                  ]
+                : [...parts, LlamaTextContent('\n\n$instruction')],
+          ),
           ...messages.skip(1),
         ];
       }
@@ -1222,9 +1257,50 @@ List<String> closedThoughtMarkers(int formatIndex) {
 bool reopensClosedThought(int formatIndex) =>
     _traitsOf(formatIndex).reopensThoughtClosedForThinkingOff;
 
-/// The text a thinking budget forces before the [formatIndex] end tag.
-String budgetThoughtClosePrefix(int formatIndex) =>
-    _traitsOf(formatIndex).budgetThoughtClosePrefix;
+/// Resolves the budget using the dispatch and grammar selected for the request.
+ThinkingBudget resolveTemplateThinkingBudget(
+  int formatIndex,
+  ThinkingBudget budget, {
+  required bool rendersPrompt,
+  bool allowMultiEnd = true,
+  ThinkingBudgetGrammarBinding? grammarBinding,
+}) {
+  final tags = ChatTemplateEngine.thinkingTagsFor(formatIndex);
+  final traits = _traitsOf(formatIndex);
+  final resolved = budget is ResolvedThinkingBudget ? budget : null;
+  final usesDefaultEnd = budget.endTag == null || resolved != null;
+  final originalForcedMessage = resolved == null
+      ? budget.forcedMessage
+      : resolved.originalForcedMessage;
+  final closePrefix = rendersPrompt && usesDefaultEnd
+      ? traits.budgetThoughtClosePrefix
+      : '';
+  final forcedMessage = closePrefix.isEmpty
+      ? originalForcedMessage
+      : '${originalForcedMessage ?? ''}$closePrefix';
+  final startTag = budget.startTag ?? tags.startTag;
+  final endTag = budget.endTag ?? tags.endTag;
+  final naturalEnds = rendersPrompt && allowMultiEnd && usesDefaultEnd
+      ? resolved?.naturalEndTags ?? traits.thinkingBudgetNaturalEnds
+      : const <String>[];
+  if (naturalEnds.isNotEmpty) {
+    return ResolvedThinkingBudget(
+      maxTokens: budget.maxTokens,
+      startTag: startTag,
+      endTag: endTag,
+      forcedMessage: resolved?.forcedMessage ?? forcedMessage,
+      originalForcedMessage: originalForcedMessage,
+      naturalEndTags: naturalEnds,
+      grammarBinding: grammarBinding,
+    );
+  }
+  return ThinkingBudget(
+    maxTokens: budget.maxTokens,
+    startTag: startTag,
+    endTag: endTag,
+    forcedMessage: forcedMessage,
+  );
+}
 
 ChatFormatTraits _traitsOf(int formatIndex) =>
     formatIndex < ChatFormat.values.length

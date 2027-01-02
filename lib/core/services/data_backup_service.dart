@@ -13,6 +13,7 @@ import '../../features/chat/data/tools/tool_event.dart';
 import '../../features/conversations/data/models/conversation.dart';
 import '../../features/personas/data/models/persona.dart';
 import '../../features/servers/data/models/server.dart';
+import '../../features/settings/data/models/app_settings.dart';
 import '../../objectbox.g.dart';
 
 class DataBackupService {
@@ -39,6 +40,7 @@ class DataBackupService {
     'preferredBackend',
     'ttsEngine',
     'ttsVoiceId',
+    'systemTtsVoice',
     'ttsSpeed',
     'kittenTtsModelVariant',
     'autoSpeakEnabled',
@@ -53,6 +55,13 @@ class DataBackupService {
     'resumeLastChat',
     'imageCompressionEnabled',
     'imageCompressionLevel',
+    'readImagesOnDevice',
+    'webSearchEnabled',
+    'webSearchProvider',
+    'webSearchSearxngUrl',
+    'pictureTagsEnabled',
+    'pictureTagServerId',
+    'pictureTagModelId',
     'smartRepliesUsePersona',
     'keepPersonaOnNewChat',
     'roleSwapButtonEnabled',
@@ -87,6 +96,7 @@ class DataBackupService {
     'isActiveVariant': message.isActiveVariant,
     'parentMessageId': message.parentMessageId,
     'contentTokenCount': message.contentTokenCount,
+    'costUsd': message.costUsd,
   };
 
   Map<String, dynamic> _conversationToMap(Conversation domain) => {
@@ -109,10 +119,12 @@ class DataBackupService {
     'smartReplies': domain.smartReplies,
     'smartRepliesLastMessageId': domain.smartRepliesLastMessageId,
     'folderId': domain.folderId,
+    'tags': domain.tags,
     'isTemporary': domain.isTemporary,
     'isArchived': domain.isArchived,
     'characterCount': domain.characterCount,
     'totalTokenCount': domain.totalTokenCount,
+    'promptsProcessed': domain.promptsProcessed,
   };
 
   List<Map<String, dynamic>> _exportSavedMessages(Store store) {
@@ -519,6 +531,13 @@ class DataBackupService {
       throw FormatException('Invalid backup format');
     }
 
+    final conversations = decoded['conversations'];
+    if (conversations is List) {
+      for (final record in conversations.whereType<Map>()) {
+        backupImportPromptsProcessed(record['promptsProcessed']);
+      }
+    }
+
     // Imported attachment paths are restored verbatim onto Message records
     // and later opened directly as files (image/text preview), so a
     // crafted backup could otherwise point them at arbitrary files already
@@ -725,7 +744,7 @@ class DataBackupService {
             systemPrompt: item['systemPrompt'] as String?,
             temperature: (item['temperature'] as num?)?.toDouble(),
             topP: (item['topP'] as num?)?.toDouble(),
-            maxTokens: item['maxTokens'] as int?,
+            maxTokens: AppSettings.maxTokensFrom(item['maxTokens']),
             contextLength: item['contextLength'] as int?,
             mcpEnabled: item['mcpEnabled'] as bool?,
             smartReplies: item['smartReplies'] is List
@@ -734,10 +753,16 @@ class DataBackupService {
             smartRepliesLastMessageId:
                 item['smartRepliesLastMessageId'] as String?,
             folderId: item['folderId'] as String?,
+            tags: item['tags'] is List
+                ? List<String>.from((item['tags'] as List).whereType<String>())
+                : const [],
             isTemporary: item['isTemporary'] as bool? ?? false,
             isArchived: item['isArchived'] as bool? ?? false,
             characterCount: item['characterCount'] as int? ?? 0,
             totalTokenCount: item['totalTokenCount'] as int?,
+            promptsProcessed: backupImportPromptsProcessed(
+              item['promptsProcessed'],
+            ),
           );
           final query = convBox
               .query(ConversationEntity_.id.equals(conversation.id))
@@ -780,6 +805,7 @@ class DataBackupService {
             tokenCount: item['tokenCount'] as int?,
             inputTokenCount: item['inputTokenCount'] as int?,
             tokensPerSecond: (item['tokensPerSecond'] as num?)?.toDouble(),
+            costUsd: (item['costUsd'] as num?)?.toDouble(),
             ttftMs: item['ttftMs'] as int?,
             stopReason: item['stopReason'] as String?,
             errorMessage: item['errorMessage'] as String?,

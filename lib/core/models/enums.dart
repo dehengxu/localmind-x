@@ -1,6 +1,6 @@
 import '../constants/app_constants.dart';
 
-enum EngineId { system, kitten, piper, melo, kokoro }
+enum EngineId { system, kitten, piper, kokoro }
 
 class EngineMeta {
   final String name;
@@ -46,34 +46,23 @@ class EngineMeta {
     accentColor: 0xFF4CAF50,
   );
 
-  static const melo = EngineMeta(
-    name: 'Melo TTS',
-    tagline: 'Chinese-English VITS',
-    sizeMb: 170,
-    ramMb: 400,
-    voiceCount: 1,
-    accentColor: 0xFFE91E63,
-  );
-
   static const kokoro = EngineMeta(
-    name: 'Kokoro TTS',
-    tagline: 'Chinese-English neural voices',
-    sizeMb: 147,
-    ramMb: 300,
-    voiceCount: 15,
-    accentColor: 0xFF3F51B5,
+    name: 'Kokoro',
+    tagline: 'Most natural offline voices',
+    sizeMb: 99,
+    ramMb: 350,
+    voiceCount: 11,
+    accentColor: 0xFF7C4DFF,
   );
 
   static EngineMeta forEngine(EngineId engine) {
     switch (engine) {
+      case EngineId.kokoro:
+        return kokoro;
       case EngineId.kitten:
         return kitten;
       case EngineId.piper:
         return piper;
-      case EngineId.melo:
-        return melo;
-      case EngineId.kokoro:
-        return kokoro;
       default:
         return system;
     }
@@ -88,10 +77,8 @@ class Voice {
   final String? language;
   final String gender;
 
-  /// The model's speaker index this voice maps to. List position alone is not
-  /// enough once an engine ships a curated subset (Kokoro) of a larger
-  /// speaker table; Kitten voices carry their historical index explicitly.
-  final int speakerId;
+  /// Accent code shown as a subtitle: 'US' or 'UK'; null shows none.
+  final String? accent;
 
   const Voice({
     required this.id,
@@ -100,7 +87,7 @@ class Voice {
     required this.family,
     this.language,
     required this.gender,
-    this.speakerId = 0,
+    this.accent,
   });
 }
 
@@ -110,8 +97,6 @@ List<Voice> voicesForEngine(EngineId engine) {
       return kittenVoices;
     case EngineId.piper:
       return piperVoices;
-    case EngineId.melo:
-      return meloVoices;
     case EngineId.kokoro:
       return kokoroVoices;
     default:
@@ -135,7 +120,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'm',
-    speakerId: 0,
   ),
   Voice(
     id: 'Bella',
@@ -144,7 +128,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'f',
-    speakerId: 1,
   ),
   Voice(
     id: 'Bruno',
@@ -153,7 +136,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'm',
-    speakerId: 2,
   ),
   Voice(
     id: 'Luna',
@@ -162,7 +144,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'f',
-    speakerId: 3,
   ),
   Voice(
     id: 'Hugo',
@@ -171,7 +152,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'm',
-    speakerId: 4,
   ),
   Voice(
     id: 'Rosie',
@@ -180,7 +160,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'f',
-    speakerId: 5,
   ),
   Voice(
     id: 'Leo',
@@ -189,7 +168,6 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'm',
-    speakerId: 6,
   ),
   Voice(
     id: 'Kiki',
@@ -198,180 +176,140 @@ const List<Voice> kittenVoices = [
     family: 'Kitten',
     language: 'en',
     gender: 'f',
-    speakerId: 7,
-  ),
-];
-
-const List<Voice> meloVoices = [
-  Voice(
-    id: 'mei',
-    name: 'Mei',
-    engine: EngineId.melo,
-    family: 'Melo',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 0,
-  ),
-];
-
-/// Curated Chinese-first subset of kokoro-multi-lang-v1_1's 103 speakers.
-/// sid ranges follow sherpa-onnx PR #1942: 0-2 English female
-/// (af_maple / af_sol / bf_vale), 3-57 Chinese female (`zf_<sid-2>`),
-/// 58-102 Chinese male (`zm_<sid-57>`).
-const List<Voice> kokoroVoices = [
-  Voice(
-    id: 'zf_001',
-    name: 'zf_001',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 3,
-  ),
-  Voice(
-    id: 'zf_005',
-    name: 'zf_005',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 7,
-  ),
-  Voice(
-    id: 'zf_011',
-    name: 'zf_011',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 13,
-  ),
-  Voice(
-    id: 'zf_021',
-    name: 'zf_021',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 23,
-  ),
-  Voice(
-    id: 'zf_051',
-    name: 'zf_051',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 53,
-  ),
-  Voice(
-    id: 'zf_055',
-    name: 'zf_055',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'f',
-    speakerId: 57,
-  ),
-  Voice(
-    id: 'zm_001',
-    name: 'zm_001',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 58,
-  ),
-  Voice(
-    id: 'zm_007',
-    name: 'zm_007',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 64,
-  ),
-  Voice(
-    id: 'zm_017',
-    name: 'zm_017',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 74,
-  ),
-  Voice(
-    id: 'zm_027',
-    name: 'zm_027',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 84,
-  ),
-  Voice(
-    id: 'zm_037',
-    name: 'zm_037',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 94,
-  ),
-  Voice(
-    id: 'zm_045',
-    name: 'zm_045',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'zh',
-    gender: 'm',
-    speakerId: 102,
-  ),
-  Voice(
-    id: 'af_maple',
-    name: 'Maple (EN)',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'en',
-    gender: 'f',
-    speakerId: 0,
-  ),
-  Voice(
-    id: 'af_sol',
-    name: 'Sol (EN)',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'en',
-    gender: 'f',
-    speakerId: 1,
-  ),
-  Voice(
-    id: 'bf_vale',
-    name: 'Vale (EN)',
-    engine: EngineId.kokoro,
-    family: 'Kokoro',
-    language: 'en',
-    gender: 'f',
-    speakerId: 2,
   ),
 ];
 
 const List<Voice> piperVoices = [
   Voice(
     id: 'en_US-lessac-medium',
-    name: 'Lessac (US)',
+    name: 'Lessac',
     engine: EngineId.piper,
     family: 'Piper',
     language: 'en',
     gender: 'f',
+    accent: 'US',
   ),
   Voice(
     id: 'en_US-ryan-medium',
-    name: 'Ryan (US)',
+    name: 'Ryan',
     engine: EngineId.piper,
     family: 'Piper',
     language: 'en',
     gender: 'm',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'pt_BR-faber-medium',
+    name: 'Faber',
+    engine: EngineId.piper,
+    family: 'Piper',
+    language: 'pt',
+    gender: 'm',
+    accent: 'BR',
+  ),
+];
+
+/// Kokoro v0.19 speakers. The order is the model's speaker id (sid) order,
+/// 0 through 10, so the index of a voice here is the sid sent to sherpa-onnx.
+const List<Voice> kokoroVoices = [
+  Voice(
+    id: 'af',
+    name: 'Default',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'af_bella',
+    name: 'Bella',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'af_nicole',
+    name: 'Nicole',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'af_sarah',
+    name: 'Sarah',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'af_sky',
+    name: 'Sky',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'am_adam',
+    name: 'Adam',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'm',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'am_michael',
+    name: 'Michael',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'm',
+    accent: 'US',
+  ),
+  Voice(
+    id: 'bf_emma',
+    name: 'Emma',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'UK',
+  ),
+  Voice(
+    id: 'bf_isabella',
+    name: 'Isabella',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'f',
+    accent: 'UK',
+  ),
+  Voice(
+    id: 'bm_george',
+    name: 'George',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'm',
+    accent: 'UK',
+  ),
+  Voice(
+    id: 'bm_lewis',
+    name: 'Lewis',
+    engine: EngineId.kokoro,
+    family: 'Kokoro',
+    language: 'en',
+    gender: 'm',
+    accent: 'UK',
   ),
 ];
 
@@ -381,8 +319,6 @@ EngineId engineIdFromString(String value) {
       return EngineId.kitten;
     case 'piper':
       return EngineId.piper;
-    case 'melo':
-      return EngineId.melo;
     case 'kokoro':
       return EngineId.kokoro;
     default:
@@ -408,6 +344,16 @@ enum ServerType {
   openRouter,
   onDevice,
   requesty,
+  standardCompute,
+
+  /// Automatic1111-style Stable Diffusion API (`/sdapi/v1`). Image only:
+  /// it has no chat endpoint, and every model it lists draws images.
+  stableDiffusion,
+
+  /// Local Dream HTTP backend: connects to Host Mode control API (`:8808`)
+  /// and native `/generate` SSE backend (`:8081`), or directly to `:8081`.
+  /// Image only.
+  localDream,
 }
 
 extension ServerTypeLogoExtension on ServerType {
@@ -424,6 +370,9 @@ extension ServerTypeLogoExtension on ServerType {
         return AppConstants.requestyLogoAsset;
       case ServerType.openAICompatible:
       case ServerType.onDevice:
+      case ServerType.standardCompute:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return null;
     }
   }
@@ -440,12 +389,3 @@ enum MessageStatus { sending, streaming, complete, error, cancelled }
 enum ModelStatus { unloaded, loading, loaded, preloaded, thinking }
 
 enum OnDeviceEngineStatus { notLoaded, loading, loaded, error }
-
-enum OnDeviceModelState {
-  notDownloaded,
-  downloading,
-  downloaded,
-  loading,
-  loaded,
-  error,
-}

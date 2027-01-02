@@ -52,6 +52,9 @@ String displayServerAddress(
   if (type == ServerType.requesty) {
     return 'router.requesty.ai';
   }
+  if (type == ServerType.standardCompute) {
+    return 'api.stdcmpt.com';
+  }
   if (type == ServerType.ollamaCloud) {
     return 'ollama.com';
   }
@@ -86,12 +89,29 @@ String displayServerAddress(
   return prefix.isNotEmpty ? '$base$prefix' : base;
 }
 
+/// The endpoint text to keep when the Add Server form switches from [from] to
+/// [to]. Ollama Cloud fills a hidden endpoint, so it is cleared on the way out
+/// and the next provider never inherits `ollama.com`.
+String hostAfterServerTypeChange({
+  required ServerType from,
+  required ServerType to,
+  required String host,
+}) {
+  if (from == ServerType.ollamaCloud && to != ServerType.ollamaCloud) {
+    return '';
+  }
+  return host;
+}
+
 String buildServerBaseUrl(String host, int port, ServerType type) {
   if (type == ServerType.openRouter) {
     return 'https://openrouter.ai/api/v1';
   }
   if (type == ServerType.requesty) {
     return AppConstants.requestyBaseUrl;
+  }
+  if (type == ServerType.standardCompute) {
+    return AppConstants.standardComputeBaseUrl;
   }
   if (type == ServerType.ollamaCloud) {
     return AppConstants.ollamaCloudBaseUrl;
@@ -197,6 +217,20 @@ class Server {
     return '$apiPathPrefix/v1';
   }
 
+  /// LM Studio's OpenAI-compatible chat URL, for requests that carry the
+  /// app's own tools, which [chatEndpoint] cannot. A prefix typed down to an
+  /// API root (`/api/v1`, `/proxy/v1`) resolves to the same `/v1` routes.
+  String get lmStudioOpenAiChatEndpoint {
+    var prefix = apiPathPrefix;
+    for (final apiRoot in const ['/api/v1', '/v1']) {
+      if (prefix.endsWith(apiRoot)) {
+        prefix = prefix.substring(0, prefix.length - apiRoot.length);
+        break;
+      }
+    }
+    return '$baseUrl$prefix/v1/chat/completions';
+  }
+
   String get baseUrl {
     return buildServerBaseUrl(host, port, type);
   }
@@ -207,8 +241,9 @@ class Server {
     switch (type) {
       case ServerType.lmStudio:
         // LM Studio's native REST endpoint. MCP integrations (both
-        // ephemeral_mcp and plugin) are only supported here, not on the
-        // OpenAI-compatible /v1/chat/completions or /v1/responses endpoints.
+        // ephemeral_mcp and plugin) are sent here. It takes no `tools`, so
+        // requests with the app's own tools use
+        // [lmStudioOpenAiChatEndpoint] instead.
         return '$baseUrl${_apiPath('/api/v1/chat')}';
       case ServerType.openAICompatible:
         return '$baseUrl$_openAiPrefix/chat/completions';
@@ -217,17 +252,60 @@ class Server {
         return '$baseUrl${_apiPath('/api/chat')}';
       case ServerType.openRouter:
       case ServerType.requesty:
+      case ServerType.standardCompute:
         return '$baseUrl/chat/completions';
       case ServerType.onDevice:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return '';
     }
+  }
+
+  /// Base URL for Local Dream's native generation port (`:8081`).
+  /// Returns `null` for non-Local Dream servers or invalid hosts.
+  String? get localDreamGenerationBaseUrl {
+    if (type != ServerType.localDream) return null;
+    final parsed = parseServerAddressInput(baseUrl);
+    if (parsed == null || parsed.host.isEmpty) return null;
+    return parsed
+        .replace(port: AppConstants.localDreamGenerationDefaultPort)
+        .toString();
+  }
+
+  /// Base URL for Local Dream's Host Mode control API (e.g. `:8808`).
+  /// Returns `null` when configured directly against `:8081`.
+  String? get localDreamControlBaseUrl {
+    if (type != ServerType.localDream) return null;
+    final parsed = parseServerAddressInput(baseUrl);
+    if (parsed == null || parsed.host.isEmpty) return null;
+    final effectivePort = parsed.hasPort ? parsed.port : port;
+    if (effectivePort == AppConstants.localDreamGenerationDefaultPort) {
+      return null;
+    }
+    return '$baseUrl$apiPathPrefix';
+  }
+
+  /// Health-check URL for Local Dream's native generation backend.
+  String? get localDreamHealthEndpoint {
+    final genBase = localDreamGenerationBaseUrl;
+    if (genBase == null) return null;
+    return '$genBase${_apiPath('/health')}';
   }
 
   String? get imageGenerationEndpoint => switch (type) {
     ServerType.openRouter => '$baseUrl/images',
     ServerType.openAICompatible => '$baseUrl$_openAiPrefix/images/generations',
+    ServerType.stableDiffusion => '$baseUrl${_apiPath('/sdapi/v1/txt2img')}',
+    ServerType.localDream =>
+      localDreamGenerationBaseUrl == null
+          ? null
+          : '$localDreamGenerationBaseUrl${_apiPath('/generate')}',
     _ => null,
   };
+
+  /// Whether this server can only draw images, never chat.
+  bool get isImageOnly =>
+      type == ServerType.stableDiffusion || type == ServerType.localDream;
 
   String get modelsEndpoint {
     switch (type) {
@@ -240,9 +318,16 @@ class Server {
         return '$baseUrl${_apiPath('/api/tags')}';
       case ServerType.openRouter:
       case ServerType.requesty:
+      case ServerType.standardCompute:
         return '$baseUrl/models';
       case ServerType.onDevice:
         return '';
+      case ServerType.stableDiffusion:
+        return '$baseUrl${_apiPath('/sdapi/v1/sd-models')}';
+      case ServerType.localDream:
+        final control = localDreamControlBaseUrl;
+        if (control != null) return '$control/models';
+        return localDreamHealthEndpoint ?? '';
     }
   }
 
@@ -258,6 +343,9 @@ class Server {
       case ServerType.openRouter:
       case ServerType.onDevice:
       case ServerType.requesty:
+      case ServerType.standardCompute:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return '';
     }
   }
@@ -272,6 +360,9 @@ class Server {
       case ServerType.openRouter:
       case ServerType.onDevice:
       case ServerType.requesty:
+      case ServerType.standardCompute:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return '';
     }
   }
@@ -288,6 +379,9 @@ class Server {
       case ServerType.openRouter:
       case ServerType.onDevice:
       case ServerType.requesty:
+      case ServerType.standardCompute:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return '';
     }
   }
@@ -304,6 +398,9 @@ class Server {
       case ServerType.openRouter:
       case ServerType.onDevice:
       case ServerType.requesty:
+      case ServerType.standardCompute:
+      case ServerType.stableDiffusion:
+      case ServerType.localDream:
         return '';
     }
   }

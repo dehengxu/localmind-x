@@ -9,7 +9,6 @@ import 'package:web/web.dart';
 
 import '../../core/engine/engine_observer.dart';
 import '../../core/models/chat/content_part.dart';
-import '../../core/cache_policy.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/gpu_backend.dart';
@@ -23,6 +22,8 @@ import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/next_token_scores.dart';
 import '../../core/template/media_placeholders.dart';
+import '../../core/template/resolved_thinking_budget.dart';
+import '../../core/template/tool_call_grammar_utils.dart';
 import '../backend.dart';
 import '../model_params_loras.dart';
 import '../web/webgpu_adapter_probe.dart';
@@ -37,17 +38,28 @@ import 'webgpu_speculative.dart';
 @JS('Object.keys')
 external JSArray _objectKeys(JSObject obj);
 
+@JS('WebAssembly.Memory')
+extension type _WasmMemory._(JSObject _) implements JSObject {
+  external _WasmMemory(JSObject descriptor);
+}
+
 /// Optional `createCompletion` options the loaded bridge core applies, as its
 /// `getCompletionCapabilities()` reports them.
 typedef _WebGpuCompletionCapabilities = ({
   bool presencePenalty,
   bool minP,
   bool thinkingBudget,
+  bool thinkingBudgetPauseGrammar,
+  bool thinkingBudgetMultiEnd,
   bool penaltyPromptTokens,
   bool penaltyPromptTokensWithGrammar,
   bool lazyGrammar,
   Set<SpeculativeDecodingStrategy> speculativeDecoding,
 });
+
+const String _webTtsStreamingUnsupportedReason =
+    'Streaming text-to-speech is not available on Web: the WebGPU bridge '
+    'returns complete PCM only.';
 
 /// Why Web text-to-speech cannot drive [model], or null for Qwen3-TTS.
 String? webTextToSpeechModelUnsupportedReason(BackendTextToSpeechModel model) =>
@@ -94,11 +106,21 @@ class WebGpuLlamaBackend
       'llamadart-webgpu-model-cache-v1';
   static const String _nextTokenScoringUnsupportedMessage =
       'Web next-token scoring requires llama-web-bridge-assets v0.1.52+.';
+  static const String _singleThreadCoreFlag =
+      '__llamadartBridgeAllowSingleThreadCore';
+  static const String _singleThreadCoreWarningFlag =
+      '__llamadartBridgeWarnedSingleThreadCore';
+  static const String _singleThreadCoreUnavailable =
+      'Single-thread GGUF loading needs llama-web-bridge-assets v0.1.93+ and '
+      'matching single-thread core assets. Run dart run llamadart:web_setup '
+      'or serve the page with cross-origin isolation (COOP/COEP).';
   static const int _maxInt32 = 0x7fffffff;
   static const _WebGpuCompletionCapabilities _noCompletionCapabilities = (
     presencePenalty: false,
     minP: false,
     thinkingBudget: false,
+    thinkingBudgetPauseGrammar: false,
+    thinkingBudgetMultiEnd: false,
     penaltyPromptTokens: false,
     penaltyPromptTokensWithGrammar: false,
     lazyGrammar: false,
@@ -120,9 +142,11 @@ class WebGpuLlamaBackend
 
   LlamaWebGpuBridge? _bridge;
   bool _usingBridge = false;
+  bool? _activeJsBackedModelStaging;
   bool _isReady = false;
   int _embeddingCancelEpoch = 0;
   String? _chatTemplate;
+  String? _singleThreadPreflightNotes;
   LlamaLogLevel _logLevel = LlamaLogLevel.info;
   _GenerationAbort? _generationAbort;
   AbortController? _textToSpeechAbortController;
@@ -325,66 +349,101 @@ class WebGpuLlamaBackend
     }
   }
 
-  WebGpuBridgeConfig _createBridgeConfig() {
+  WebGpuBridgeConfig _createBridgeConfig({
+    required bool allowSingleThreadCore,
+    required bool? jsBackedModelStaging,
+  }) {
+    final assetUrls = _bridgeAssetUrls(
+      singleThread: allowSingleThreadCore,
+    ).toList();
+    void log(LlamaLogLevel level, JSAny? message) {
+      if (!_shouldEmitConsole(level)) return;
+      if (message.isA<JSString>() || message.isA<JSObject>()) {
+        final text = message.isA<JSString>()
+            ? (message as JSString).toDart
+            : message as JSObject;
+        _emitConsoleText(
+          level,
+          webGpuBridgeErrorText(text, sourceUrls: assetUrls),
+        );
+      } else {
+        _emitConsole(level, message);
+      }
+    }
+
     final logger = JSObject();
     logger.setProperty(
       'debug'.toJS,
       (JSAny? msg) {
-        _emitConsole(LlamaLogLevel.debug, msg);
+        log(LlamaLogLevel.debug, msg);
       }.toJS,
     );
     logger.setProperty(
       'log'.toJS,
       (JSAny? msg) {
-        _emitConsole(LlamaLogLevel.info, msg);
+        log(LlamaLogLevel.info, msg);
       }.toJS,
     );
     logger.setProperty(
       'warn'.toJS,
       (JSAny? msg) {
-        _emitConsole(LlamaLogLevel.warn, msg);
+        log(LlamaLogLevel.warn, msg);
       }.toJS,
     );
     logger.setProperty(
       'error'.toJS,
       (JSAny? msg) {
-        _emitConsole(LlamaLogLevel.error, msg);
+        log(LlamaLogLevel.error, msg);
       }.toJS,
     );
 
-    final coreModuleUrl = _getGlobalString('__llamadartBridgeCoreModuleUrl');
+    final coreSuffix = allowSingleThreadCore ? 'St' : '';
+    final coreModuleUrl = _getGlobalString(
+      '__llamadartBridgeCoreModuleUrl$coreSuffix',
+    );
+    if (allowSingleThreadCore && coreModuleUrl == null) {
+      throw LlamaUnsupportedException(_singleThreadCoreUnavailable);
+    }
     final coreModuleUrlMem64 = _getGlobalString(
-      '__llamadartBridgeCoreModuleUrlMem64',
+      '__llamadartBridgeCoreModuleUrlMem64$coreSuffix',
     );
     final wasmUrl =
-        _bridgeWasmUrl ?? _getGlobalString('__llamadartBridgeWasmUrl');
-    final wasmUrlMem64 = _getGlobalString('__llamadartBridgeWasmUrlMem64');
+        (allowSingleThreadCore ? null : _bridgeWasmUrl) ??
+        _getGlobalString('__llamadartBridgeWasmUrl$coreSuffix');
+    final wasmUrlMem64 = _getGlobalString(
+      '__llamadartBridgeWasmUrlMem64$coreSuffix',
+    );
     final workerModuleUrl =
         _bridgeWorkerUrl ?? _getGlobalString('__llamadartBridgeWorkerUrl');
-    final preferMemory64 =
-        _preferMemory64Override ??
-        _getGlobalOptionalBool('__llamadartBridgePreferMemory64');
     final threadPoolSizeHint = _getGlobalPositiveInt(
       '__llamadartBridgeThreadPoolSize',
     );
     // Keep bridge remote-fetch loading opt-in until malformed responses can be
     // rejected without risking an unrecoverable core abort. Forced mode is an
     // explicit opt-in and must enable the bridge capability end to end.
-    final allowAutoRemoteFetchBackend = _isRemoteFetchBackendOptedIn();
+    final allowAutoRemoteFetchBackend =
+        !allowSingleThreadCore &&
+        jsBackedModelStaging != true &&
+        _isRemoteFetchBackendOptedIn();
 
-    return WebGpuBridgeConfig(
+    final config = WebGpuBridgeConfig(
       wasmUrl: wasmUrl?.toJS,
       wasmUrlMem64: wasmUrlMem64?.toJS,
       workerUrl: workerModuleUrl?.toJS,
       coreModuleUrl: coreModuleUrl?.toJS,
       coreModuleUrlMem64: coreModuleUrlMem64?.toJS,
-      preferMemory64: preferMemory64,
+      preferMemory64: _effectivePreferMemory64,
+      allowSingleThreadCore: allowSingleThreadCore ? true : null,
       threadPoolSize: threadPoolSizeHint,
       allowAutoRemoteFetchBackend: allowAutoRemoteFetchBackend,
       remoteFetchChunkBytes: _resolveRemoteFetchChunkBytes(),
       logLevel: _logLevel.index,
       logger: logger,
     );
+    if (jsBackedModelStaging != null) {
+      config.jsBackedModelStaging = jsBackedModelStaging;
+    }
+    return config;
   }
 
   Future<void> _waitForPreloadedBridge() async {
@@ -406,37 +465,90 @@ class WebGpuLlamaBackend
     }
   }
 
-  Future<bool> _ensureBridge() async {
+  Future<bool> _ensureBridge({
+    required bool allowSingleThreadCore,
+    required bool? jsBackedModelStaging,
+    required Iterable<String> sourceUrls,
+  }) async {
     if (_bridge != null) {
       return true;
     }
 
-    if (_bridgeFactory != null) {
-      _bridge = _bridgeFactory(_createBridgeConfig());
+    final factory = _bridgeFactory;
+    if (factory != null) {
+      _bridge = factory(
+        _createBridgeConfig(
+          allowSingleThreadCore: allowSingleThreadCore,
+          jsBackedModelStaging: jsBackedModelStaging,
+        ),
+      );
+      if (jsBackedModelStaging == true &&
+          !_constructorSupportsJsBackedModelStaging(_bridge!['constructor'])) {
+        throw LlamaUnsupportedException(webGpuJsBackedStagingRequired);
+      }
       return true;
     }
 
-    if (!globalContext.has('LlamaWebGpuBridge')) {
-      final scriptUrl = _bridgeScriptUrl;
-      if (scriptUrl != null && scriptUrl.isNotEmpty) {
-        await _loadBridgeScript();
-      } else {
-        await _waitForPreloadedBridge();
-      }
-    }
-
+    await _ensureBridgeConstructor(
+      allowSingleThreadCore: allowSingleThreadCore,
+      requireStaging: jsBackedModelStaging == true,
+      sourceUrls: sourceUrls,
+    );
     if (!globalContext.has('LlamaWebGpuBridge')) {
       return false;
     }
 
-    _bridge = LlamaWebGpuBridge(_createBridgeConfig());
+    final constructor = globalContext['LlamaWebGpuBridge'];
+    if (jsBackedModelStaging == true &&
+        !_constructorSupportsJsBackedModelStaging(constructor)) {
+      throw LlamaUnsupportedException(webGpuJsBackedStagingRequired);
+    }
+    if (allowSingleThreadCore && !_supportsCorePreflight(constructor)) {
+      throw LlamaUnsupportedException(_singleThreadCoreUnavailable);
+    }
+    _bridge = LlamaWebGpuBridge(
+      _createBridgeConfig(
+        allowSingleThreadCore: allowSingleThreadCore,
+        jsBackedModelStaging: jsBackedModelStaging,
+      ),
+    );
     return true;
+  }
+
+  Future<void> _ensureBridgeConstructor({
+    required bool allowSingleThreadCore,
+    required bool requireStaging,
+    required Iterable<String> sourceUrls,
+  }) async {
+    if (globalContext.has('LlamaWebGpuBridge')) return;
+    final scriptUrl = _bridgeScriptUrl;
+    if (scriptUrl == null || scriptUrl.isEmpty) {
+      await _waitForPreloadedBridge();
+      return;
+    }
+
+    try {
+      await _loadBridgeScript();
+    } on Exception catch (error) {
+      if (allowSingleThreadCore) {
+        throw _singleThreadBridgeUnavailable(sourceUrls, importError: error);
+      }
+      if (requireStaging) {
+        throw LlamaUnsupportedException(
+          'The configured WebGPU bridge module could not be loaded. '
+          '$webGpuJsBackedStagingRequired',
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<void> _safeDisposeBridge() async {
     final bridge = _bridge;
     final abortController = _generationAbort?.controller;
     _bridge = null;
+    _singleThreadPreflightNotes = null;
+    _activeJsBackedModelStaging = null;
     _generationAbort = null;
     _chatTemplate = null;
     _decisionHeads.clear();
@@ -468,20 +580,140 @@ class WebGpuLlamaBackend
     _webGpuMultimodalWarmupAttempted = false;
   }
 
-  Future<void> _activateBridge() async {
-    if (_usingBridge && _bridge != null) {
-      return;
+  Future<void> _activateBridge({
+    required bool allowSingleThreadCore,
+    required bool? jsBackedModelStaging,
+    required Iterable<String> sourceUrls,
+  }) async {
+    if (_bridge != null &&
+        _activeJsBackedModelStaging != jsBackedModelStaging) {
+      await _safeDisposeBridge();
     }
+    if (_usingBridge && _bridge != null) return;
 
-    final ready = await _ensureBridge();
+    final ready = await _ensureBridge(
+      allowSingleThreadCore: allowSingleThreadCore,
+      jsBackedModelStaging: jsBackedModelStaging,
+      sourceUrls: sourceUrls,
+    );
     if (!ready || _bridge == null) {
+      if (allowSingleThreadCore) {
+        throw _singleThreadBridgeUnavailable(sourceUrls);
+      }
+      if (jsBackedModelStaging == true) {
+        throw LlamaUnsupportedException(webGpuJsBackedStagingRequired);
+      }
       final loadError = _getBridgeLoadError();
       final message = _buildBridgeUnavailableMessage(loadError);
       throw UnsupportedError(message);
     }
 
+    _activeJsBackedModelStaging = jsBackedModelStaging;
     _usingBridge = true;
     _syncBridgeLogLevel();
+  }
+
+  Future<({String variant, String notes})?> _activateModelLoadBridge({
+    required bool allowSingleThreadCore,
+    required bool? requestedStaging,
+    required bool tryAutomaticStaging,
+    required int automaticStagingModelBytes,
+    required Iterable<String> sourceUrls,
+  }) async {
+    final tryMemory64Staging =
+        tryAutomaticStaging &&
+        automaticStagingModelBytes <= _automaticStagingMaxModelBytes &&
+        _effectivePreferMemory64 != false &&
+        _isChromiumBrowser();
+    final tryWasm32Staging =
+        tryAutomaticStaging &&
+        allowSingleThreadCore &&
+        automaticStagingModelBytes > _wasm32DefaultStagingMaxModelBytes &&
+        automaticStagingModelBytes <= _wasm32JsStagingMaxModelBytes;
+    if ((tryMemory64Staging || tryWasm32Staging) &&
+        await _canTryAutomaticStaging(
+          allowSingleThreadCore: allowSingleThreadCore,
+          sourceUrls: sourceUrls,
+        )) {
+      // Staging is a constructor option in the pinned bridge. Preflight this
+      // bridge before it can stage any model bytes.
+      try {
+        await _activateBridge(
+          allowSingleThreadCore: allowSingleThreadCore,
+          jsBackedModelStaging: true,
+          sourceUrls: sourceUrls,
+        );
+        final core = await _probeCore(
+          _requireBridge(),
+          singleThread: allowSingleThreadCore,
+        );
+        if (core?.variant == 'memory64' && tryMemory64Staging) return core;
+        if (core?.variant == 'wasm32' && allowSingleThreadCore) {
+          _checkWasm32StagingLimit(automaticStagingModelBytes);
+          if (tryWasm32Staging) return core;
+        }
+      } on LlamaUnsupportedException catch (error) {
+        if (error.message != webGpuJsBackedStagingRequired) rethrow;
+        await _safeDisposeBridge();
+      }
+    }
+
+    await _activateBridge(
+      allowSingleThreadCore: allowSingleThreadCore,
+      jsBackedModelStaging: requestedStaging,
+      sourceUrls: sourceUrls,
+    );
+    if (!allowSingleThreadCore) return null;
+    final core = await _probeCore(_requireBridge(), singleThread: true);
+    if (core == null) {
+      throw LlamaUnsupportedException(_singleThreadCoreUnavailable);
+    }
+    if (core.variant == 'wasm32') {
+      _checkWasm32StagingLimit(automaticStagingModelBytes);
+    }
+    return core;
+  }
+
+  void _checkWasm32StagingLimit(int modelBytes) {
+    if (modelBytes <= _wasm32JsStagingMaxModelBytes) return;
+    throw LlamaUnsupportedException(
+      'Automatic JS-backed model staging on the wasm32 single-thread core '
+      'supports size hints up to 3.75 GiB. This GGUF size hint is $modelBytes '
+      'bytes. Use a browser with memory64 or choose a smaller or sharded GGUF.',
+    );
+  }
+
+  Future<bool> _canTryAutomaticStaging({
+    required bool allowSingleThreadCore,
+    required Iterable<String> sourceUrls,
+  }) async {
+    if (_bridgeFactory != null) {
+      if (_bridge == null) {
+        await _activateBridge(
+          allowSingleThreadCore: allowSingleThreadCore,
+          jsBackedModelStaging: null,
+          sourceUrls: sourceUrls,
+        );
+      }
+    } else {
+      await _ensureBridgeConstructor(
+        allowSingleThreadCore: allowSingleThreadCore,
+        requireStaging: false,
+        sourceUrls: sourceUrls,
+      );
+      if (!globalContext.has('LlamaWebGpuBridge')) {
+        if (allowSingleThreadCore) {
+          throw _singleThreadBridgeUnavailable(sourceUrls);
+        }
+        throw UnsupportedError(
+          _buildBridgeUnavailableMessage(_getBridgeLoadError()),
+        );
+      }
+    }
+    final constructor =
+        _bridge?['constructor'] ?? globalContext['LlamaWebGpuBridge'];
+    return _constructorSupportsJsBackedModelStaging(constructor) &&
+        _supportsCorePreflight(constructor);
   }
 
   bool _shouldEmitConsole(LlamaLogLevel level) {
@@ -561,6 +793,19 @@ class WebGpuLlamaBackend
     return '$base$safariHint$locationSuffix';
   }
 
+  LlamaUnsupportedException _singleThreadBridgeUnavailable(
+    Iterable<String> sourceUrls, {
+    Object? importError,
+  }) {
+    final loadError = _getBridgeLoadError() ?? importError?.toString();
+    return LlamaUnsupportedException(
+      webGpuBridgeErrorText(
+        _buildBridgeUnavailableMessage(loadError),
+        sourceUrls: sourceUrls,
+      ),
+    );
+  }
+
   String? _getGlobalString(String propertyName) {
     final raw = globalContext.getProperty(propertyName.toJS);
     if (raw.isA<JSString>()) {
@@ -574,6 +819,24 @@ class WebGpuLlamaBackend
     }
 
     return asText;
+  }
+
+  Iterable<String> _bridgeAssetUrls({required bool singleThread}) sync* {
+    final suffix = singleThread ? 'St' : '';
+    for (final url in [
+      _bridgeScriptUrl,
+      _bridgeWorkerUrl,
+      if (!singleThread) _bridgeWasmUrl,
+      _getGlobalString('__llamadartBridgeModuleUrl'),
+      _getGlobalString('__llamadartBridgeAssetSource'),
+      _getGlobalString('__llamadartBridgeWorkerUrl'),
+      _getGlobalString('__llamadartBridgeCoreModuleUrl$suffix'),
+      _getGlobalString('__llamadartBridgeCoreModuleUrlMem64$suffix'),
+      _getGlobalString('__llamadartBridgeWasmUrl$suffix'),
+      _getGlobalString('__llamadartBridgeWasmUrlMem64$suffix'),
+    ]) {
+      if (url != null) yield url;
+    }
   }
 
   String? _getBridgeLoadError() {
@@ -635,6 +898,134 @@ class WebGpuLlamaBackend
     return null;
   }
 
+  bool get _isNonIsolatedPage {
+    final isolated = globalContext['crossOriginIsolated'];
+    return isolated.isA<JSBoolean>() && !(isolated as JSBoolean).toDart;
+  }
+
+  bool _canPostSharedMemory() {
+    // Pthread startup posts a shared WebAssembly.Memory to a worker.
+    MessageChannel? channel;
+    try {
+      final memory = _WasmMemory(
+        JSObject()
+          ..['initial'] = 1.toJS
+          ..['maximum'] = 1.toJS
+          ..['shared'] = true.toJS,
+      );
+      channel = MessageChannel();
+      channel.port1.postMessage(memory);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      channel?.port1.close();
+      channel?.port2.close();
+    }
+  }
+
+  void _warnAboutSingleThreadCore() {
+    if (globalContext.has(_singleThreadCoreWarningFlag)) return;
+    globalContext[_singleThreadCoreWarningFlag] = true.toJS;
+    console.warn(
+      'llamadart is using the single-thread GGUF core with lower performance '
+              'because this page cannot share Wasm memory with workers. Serve '
+              'Cross-Origin-Opener-Policy: same-origin and '
+              'Cross-Origin-Embedder-Policy: require-corp (COOP/COEP) for the '
+              'threaded core. '
+              'Set window.$_singleThreadCoreFlag = false to opt out.'
+          .toJS,
+    );
+  }
+
+  bool _supportsCorePreflight(JSAny? constructor) {
+    if (!constructor.isA<JSObject>()) return false;
+    final flag = (constructor as WebGpuBridgeConstructor).supportsCorePreflight;
+    return flag.isA<JSBoolean>() && (flag as JSBoolean).toDart;
+  }
+
+  Future<({String variant, String notes})?> _probeCore(
+    LlamaWebGpuBridge bridge, {
+    required bool singleThread,
+  }) async {
+    if (!_supportsCorePreflight(bridge['constructor']) ||
+        !_hasBridgeFunction(bridge, 'preflightCore')) {
+      return null;
+    }
+
+    final JSAny? raw;
+    try {
+      raw = await bridge.preflightCore()?.toDart;
+    } catch (error) {
+      if (webGpuCoreAssetError(error)?.code == 'CORE_PREFLIGHT_UNSUPPORTED') {
+        return null;
+      }
+      rethrow;
+    }
+    if (!raw.isA<JSObject>()) return null;
+
+    final result = raw as WebGpuCorePreflightResult;
+    String? string(JSAny? value) =>
+        value.isA<JSString>() ? (value as JSString).toDart : null;
+    final variant = string(result.variant);
+    final threading = string(result.threading);
+    final fallback = result.fallback;
+    final fallbackReason = result.fallbackReason;
+    final reason = string(fallbackReason);
+    if ((variant != 'wasm32' && variant != 'memory64') ||
+        threading != (singleThread ? 'single-thread' : 'threaded') ||
+        !fallback.isA<JSBoolean>() ||
+        (fallbackReason != null &&
+            !const {'unsupported', 'timeout', 'init_error'}.contains(reason))) {
+      return null;
+    }
+
+    return (
+      variant: variant!,
+      notes: [
+        'core_preflight_variant:$variant',
+        'core_preflight_threading:$threading',
+        'core_preflight_fallback:${(fallback as JSBoolean).toDart ? 1 : 0}',
+        if (reason != null) 'core_preflight_fallback_reason:$reason',
+      ].join(';'),
+    );
+  }
+
+  bool _constructorSupportsJsBackedModelStaging(JSAny? constructor) {
+    if (!constructor.isA<JSObject>()) return false;
+    final flag =
+        (constructor as WebGpuBridgeConstructor).supportsJsBackedModelStaging;
+    return flag.isA<JSBoolean>() && (flag as JSBoolean).toDart;
+  }
+
+  LlamaUnsupportedException? _verifyJsBackedModelStaging(
+    LlamaWebGpuBridge bridge, {
+    required bool projector,
+  }) {
+    final requested = _activeJsBackedModelStaging;
+    if (requested == null) return null;
+    final metadata = _hasBridgeFunction(bridge, 'getModelMetadata')
+        ? bridge.getModelMetadata()
+        : null;
+    final rawNotes = metadata?['llamadart.webgpu.runtime_notes'];
+    final expected = projector
+        ? 'mmproj_staging_js_backed'
+        : 'model_staging_js_backed';
+    final active =
+        rawNotes.isA<JSString>() &&
+        (rawNotes as JSString).toDart.split(';').contains(expected);
+    if (active == requested) return null;
+    if (requested) {
+      return LlamaUnsupportedException(webGpuJsBackedStagingRequired);
+    }
+    final target = projector ? 'projector' : 'model';
+    return LlamaUnsupportedException(
+      'The loaded WebGPU bridge enabled JS-backed $target staging despite '
+      'ModelParams.jsBackedModelStaging: false. Update to '
+      'llama-web-bridge-assets v0.1.92+.',
+    );
+  }
+
   bool _isRemoteFetchBackendOptedIn() {
     return _getGlobalOptionalBool(
               '__llamadartBridgeAllowAutoRemoteFetchBackend',
@@ -685,6 +1076,11 @@ class WebGpuLlamaBackend
         userAgent.contains('FxiOS/');
 
     return hasSafariToken && !hasOtherBrowserToken;
+  }
+
+  bool _isChromiumBrowser() {
+    final userAgent = _getBridgeUserAgent() ?? '';
+    return userAgent.contains('Chrome/') || userAgent.contains('Chromium/');
   }
 
   bool _allowSafariWebGpu() {
@@ -844,6 +1240,16 @@ class WebGpuLlamaBackend
   // intermediate buffers.
   static const int _wasm32SafeModelCeilingBytes = 2 * 1024 * 1024 * 1024;
 
+  // Older compatible cores can mmap a lazy tensor above 4 GiB and clamp
+  // JS-backed WasmFS reads at INT32_MAX. Preflight does not identify the
+  // newer read path. Without a size hint, keep the bridge policy.
+  static const int _automaticStagingMaxModelBytes = 4 * 1024 * 1024 * 1024;
+
+  // Without preallocation the released WasmFS writer failed above 1 GiB.
+  static const int _wasm32DefaultStagingMaxModelBytes = 960 * 1024 * 1024;
+  // Leave about 256 MiB below the largest verified JS-staged load (#2210).
+  static const int _wasm32JsStagingMaxModelBytes = 3840 * 1024 * 1024;
+
   /// Resolves the effective mem64 preference for a load.
   ///
   /// Size-driven, not model-name based: an explicit [ModelParams.preferMemory64]
@@ -861,6 +1267,10 @@ class WebGpuLlamaBackend
     }
     return null;
   }
+
+  bool? get _effectivePreferMemory64 =>
+      _preferMemory64Override ??
+      _getGlobalOptionalBool('__llamadartBridgePreferMemory64');
 
   int _webGpuFlashAttentionValue(ModelParams params) {
     return llamaFlashAttentionTypeValueFor(
@@ -927,6 +1337,7 @@ class WebGpuLlamaBackend
     Object error, {
     Map<String, String>? runtimeHints,
     required bool remoteFetchBackendOptedIn,
+    required bool allowSingleThreadCore,
   }) {
     final text = _errorText(error);
     final loweredText = text.toLowerCase();
@@ -954,6 +1365,13 @@ class WebGpuLlamaBackend
     final runtimeNotes = runtimeHints?['llamadart.webgpu.runtime_notes'] ?? '';
     if (runtimeNotesIndicateModelFsWriteFailure(runtimeNotes) &&
         !remoteFetchBackendOptedIn) {
+      if (allowSingleThreadCore) {
+        return UnsupportedError(
+          'Web model staging failed on the single-thread core. Try a smaller '
+          'or sharded GGUF or use memory64 if supported. Fetch-backed loading '
+          'requires a threaded core and cross-origin isolation (COOP/COEP).',
+        );
+      }
       return UnsupportedError(
         'Web model staging failed before the GGUF could be loaded safely. '
         'Automatic fetch-backed loading is disabled by default because an '
@@ -1087,6 +1505,10 @@ class WebGpuLlamaBackend
         presencePenalty: reported(capabilities.presencePenalty),
         minP: reported(capabilities.minP),
         thinkingBudget: reported(capabilities.thinkingBudget),
+        thinkingBudgetMultiEnd: reported(capabilities.thinkingBudgetMultiEnd),
+        thinkingBudgetPauseGrammar: reported(
+          capabilities.thinkingBudgetPauseGrammar,
+        ),
         penaltyPromptTokens: reported(capabilities.penaltyPromptTokens),
         penaltyPromptTokensWithGrammar: reported(
           capabilities.penaltyPromptTokensWithGrammar,
@@ -1128,7 +1550,6 @@ class WebGpuLlamaBackend
   ({
     int requestedGpuLayers,
     int? requestedThreads,
-    bool remoteFetchBackendOptedIn,
     bool requireGpu,
     JSFunction? progressCallback,
   })
@@ -1156,7 +1577,6 @@ class WebGpuLlamaBackend
     final requireGpu = params.device == ComputeDevice.gpu;
     _preferMemory64Override = _resolvePreferMemory64(params);
     _forceRemoteFetchBackendOverride = null;
-    final remoteFetchBackendOptedIn = _isRemoteFetchBackendOptedIn();
 
     final requestedThreads = params.numberOfThreads > 0
         ? params.numberOfThreads
@@ -1226,7 +1646,6 @@ class WebGpuLlamaBackend
     return (
       requestedGpuLayers: requestedGpuLayers,
       requestedThreads: requestedThreads,
-      remoteFetchBackendOptedIn: remoteFetchBackendOptedIn,
       requireGpu: requireGpu,
       progressCallback: progressCallback,
     );
@@ -1239,7 +1658,44 @@ class WebGpuLlamaBackend
     void Function(double progress)? onProgress,
   }) async {
     url = webGpuDocumentUrl(url);
+    final cacheUrl = webGpuPersistentCacheUrl(url);
     final setup = _prepareUrlLoad(url, params, onProgress);
+    final allowSingleThreadCore = _isNonIsolatedPage && !_canPostSharedMemory();
+    final explicitSelection = _getGlobalOptionalBool(_singleThreadCoreFlag);
+    if (allowSingleThreadCore && explicitSelection == false) {
+      throw webGpuCrossOriginIsolationRequired();
+    }
+    final sourceUrls = <String>{
+      url,
+      ..._bridgeAssetUrls(singleThread: allowSingleThreadCore),
+    };
+    final forceRemoteFetch = _getGlobalBool(
+      '__llamadartBridgeForceRemoteFetchBackend',
+    );
+    if (allowSingleThreadCore && forceRemoteFetch) {
+      throw LlamaUnsupportedException(
+        'The single-thread Web core does not support fetch-backed model '
+        'loading, which requires a pthread core in a browser worker. Disable '
+        '__llamadartBridgeForceRemoteFetchBackend for streamed staging.',
+      );
+    }
+    final jsBackedModelStaging = params.jsBackedModelStaging;
+    if (jsBackedModelStaging == true && forceRemoteFetch) {
+      throw LlamaUnsupportedException(
+        'JS-backed model staging cannot be combined with forced fetch-backed '
+        'loading (__llamadartBridgeForceRemoteFetchBackend). Disable forced '
+        'fetch-backed loading or omit ModelParams.jsBackedModelStaging.',
+      );
+    }
+    final remoteFetchBackendOptedIn =
+        !allowSingleThreadCore &&
+        jsBackedModelStaging != true &&
+        _isRemoteFetchBackendOptedIn();
+    final automaticStagingModelBytes =
+        jsBackedModelStaging == null && !remoteFetchBackendOptedIn
+        ? params.modelBytesHint ?? 0
+        : 0;
+    var tryAutomaticStaging = automaticStagingModelBytes > 0;
     if (setup.requireGpu && !await webGpuAdapterAvailable()) {
       throw LlamaUnsupportedException(
         'ComputeDevice.gpu needs WebGPU for llama.cpp on the Web, but this '
@@ -1247,6 +1703,7 @@ class WebGpuLlamaBackend
         'a browser with WebGPU enabled.',
       );
     }
+    _singleThreadPreflightNotes = null;
     _loraAdapters.forget();
     _completionCapabilities = _noCompletionCapabilities;
     final loadAttempts = _buildLoadAttempts(
@@ -1254,8 +1711,7 @@ class WebGpuLlamaBackend
       requestedGpuLayers: setup.requestedGpuLayers,
       allowCpuFallback: !setup.requireGpu,
     );
-    LlamaUnsupportedException? gpuInactive;
-    final cachedWebModel = await _isModelResponseCachedForUrl(url);
+    bool? cachedWebModel;
     Object? lastError;
     Map<String, String> lastRuntimeHints = const <String, String>{};
     var escalation = WebGpuLoadEscalation(
@@ -1270,7 +1726,6 @@ class WebGpuLlamaBackend
         contextSize: attempt.contextSize,
         gpuLayers: attempt.gpuLayers,
       );
-      LlamaWebGpuBridge? bridgeForAttempt;
       bool? forceRemoteFetchBackend;
       final attemptThreads = _resolveAttemptThreads(
         index,
@@ -1278,20 +1733,31 @@ class WebGpuLlamaBackend
       );
 
       try {
-        await _activateBridge();
+        final preflight = await _activateModelLoadBridge(
+          allowSingleThreadCore: allowSingleThreadCore,
+          requestedStaging: jsBackedModelStaging,
+          tryAutomaticStaging: tryAutomaticStaging,
+          automaticStagingModelBytes: automaticStagingModelBytes,
+          sourceUrls: sourceUrls,
+        );
         final bridge = _requireBridge();
-        bridgeForAttempt = bridge;
+        if (allowSingleThreadCore && explicitSelection == null) {
+          _warnAboutSingleThreadCore();
+        }
+        cachedWebModel ??= await _isModelResponseCachedForUrl(bridge, cacheUrl);
 
-        if (_forceRemoteFetchBackendOverride != null) {
+        if (_activeJsBackedModelStaging == true) {
+          forceRemoteFetchBackend = false;
+        } else if (_forceRemoteFetchBackendOverride != null) {
           forceRemoteFetchBackend = _forceRemoteFetchBackendOverride;
-        } else if (_getGlobalBool('__llamadartBridgeForceRemoteFetchBackend')) {
+        } else if (forceRemoteFetch) {
           forceRemoteFetchBackend = true;
-        } else if (cachedWebModel) {
+        } else if (cachedWebModel == true) {
           forceRemoteFetchBackend = false;
         }
 
         final loadPromise = bridge.loadModelFromUrl(
-          url,
+          cacheUrl ?? url,
           WebGpuLoadModelOptions(
             nCtx: attempt.contextSize,
             nThreads: attemptThreads,
@@ -1310,7 +1776,7 @@ class WebGpuLlamaBackend
             ropeFrequencyScale: params.ropeFrequencyScale,
             splitMode: params.splitMode.llamaCppValue,
             mainGpu: params.mainGpu,
-            useCache: !hasPersistentCacheSensitiveUrlParts(url),
+            useCache: cacheUrl != null,
             forceRemoteFetchBackend: forceRemoteFetchBackend,
             remoteFetchChunkBytes: escalation.remoteFetchChunkBytes,
             modelBytesHint: params.modelBytesHint,
@@ -1325,10 +1791,39 @@ class WebGpuLlamaBackend
         if (loadPromise != null) {
           await loadPromise.toDart;
         }
+        if (tryAutomaticStaging &&
+            _activeJsBackedModelStaging == true &&
+            preflight?.variant != 'wasm32' &&
+            _collectBridgeRuntimeHints(
+                  bridge,
+                )['llamadart.webgpu.core_variant'] ==
+                'wasm32') {
+          // The bridge can replace an unusable worker during the load.
+          tryAutomaticStaging = false;
+          await _safeDisposeBridge();
+          index -= 1;
+          continue;
+        }
+        final unverifiedStaging = _verifyJsBackedModelStaging(
+          bridge,
+          projector: false,
+        );
+        if (unverifiedStaging != null) throw unverifiedStaging;
+
         if (setup.requireGpu && bridge.isGpuActive() != true) {
-          throw gpuInactive = LlamaUnsupportedException(
+          var gpuDetail = '';
+          try {
+            gpuDetail = webGpuUnavailableDetail(
+              _collectBridgeRuntimeHints(
+                    bridge,
+                  )['llamadart.webgpu.runtime_notes'] ??
+                  '',
+            );
+          } catch (_) {}
+          throw LlamaUnsupportedException(
             'ComputeDevice.gpu needs WebGPU for llama.cpp on the Web, but the '
-            'runtime loaded the model without GPU layers. Use '
+            'runtime loaded the model without GPU layers.'
+            '${webGpuBridgeErrorText(gpuDetail, sourceUrls: sourceUrls)} Use '
             'ComputeDevice.auto or cpu.',
           );
         }
@@ -1342,6 +1837,9 @@ class WebGpuLlamaBackend
           );
         }
 
+        _singleThreadPreflightNotes = allowSingleThreadCore
+            ? preflight?.notes
+            : null;
         _isReady = true;
         _chatTemplate = params.chatTemplate;
         _mmContextActive = false;
@@ -1349,13 +1847,51 @@ class WebGpuLlamaBackend
         _resetWebGpuMultimodalWarmupState();
         _completionCapabilities = await _probeCompletionCapabilities(bridge);
         return 1;
+      } on LlamaUnsupportedException {
+        await _safeDisposeBridge();
+        rethrow;
       } catch (e) {
-        if (identical(e, gpuInactive)) {
+        if (webGpuCoreAssetError(e) case (
+          code: 'CORE_ASSET_UNAVAILABLE',
+          :final asset,
+        )) {
           await _safeDisposeBridge();
-          rethrow;
+          if (allowSingleThreadCore) {
+            throw LlamaUnsupportedException(_singleThreadCoreUnavailable);
+          }
+          final unavailable = switch (asset) {
+            'loader' => 'core loader',
+            'wasm' => 'core Wasm binary',
+            'worker' => 'bridge worker',
+            _ => 'core asset',
+          };
+          throw LlamaUnsupportedException(
+            'The WebGPU $unavailable is unavailable. Run dart run '
+            'llamadart:web_setup to install matching bridge assets.',
+          );
+        }
+        final isolationError = webGpuCrossOriginIsolationError(e);
+        if (isolationError != null) {
+          await _safeDisposeBridge();
+          throw isolationError;
+        }
+        final stagingError = webGpuModelStagingError(e, sourceUrls: sourceUrls);
+        if (stagingError != null) {
+          final retryWithoutStaging =
+              tryAutomaticStaging &&
+              _activeJsBackedModelStaging == true &&
+              stagingError is WebGpuJsBackedStagingUnsupported;
+          await _safeDisposeBridge();
+          if (retryWithoutStaging) {
+            tryAutomaticStaging = false;
+            index -= 1;
+            continue;
+          }
+          throw stagingError;
         }
         lastError = e;
         Map<String, String> runtimeHints = const <String, String>{};
+        final bridgeForAttempt = _bridge;
         if (bridgeForAttempt != null) {
           try {
             runtimeHints = _collectBridgeRuntimeHints(bridgeForAttempt);
@@ -1364,16 +1900,20 @@ class WebGpuLlamaBackend
           }
         }
         lastRuntimeHints = runtimeHints;
+        final coreVariant = runtimeHints['llamadart.webgpu.core_variant'];
 
         _emitConsoleText(
           LlamaLogLevel.error,
           'WebGpuLlamaBackend: Bridge model load failed: '
-          '${webGpuBridgeErrorText(e, sourceUrls: <String>[url])}',
+          '${webGpuBridgeErrorText(e, sourceUrls: sourceUrls)}',
         );
         if (runtimeHints.isNotEmpty) {
           _emitConsoleText(
             LlamaLogLevel.warn,
-            'WebGpuLlamaBackend: bridge runtime hints $runtimeHints',
+            webGpuBridgeErrorText(
+              'WebGpuLlamaBackend: bridge runtime hints $runtimeHints',
+              sourceUrls: sourceUrls,
+            ),
           );
         }
 
@@ -1382,10 +1922,10 @@ class WebGpuLlamaBackend
             attemptIndex: index,
             attemptCount: loadAttempts.length,
             errorText: _errorText(e).toLowerCase(),
-            coreVariant: runtimeHints['llamadart.webgpu.core_variant'],
+            coreVariant: coreVariant,
             runtimeNotes: runtimeHints['llamadart.webgpu.runtime_notes'] ?? '',
             forceRemoteFetchRequested: forceRemoteFetchBackend == true,
-            remoteFetchBackendOptedIn: setup.remoteFetchBackendOptedIn,
+            remoteFetchBackendOptedIn: remoteFetchBackendOptedIn,
           ),
           escalation,
         );
@@ -1430,12 +1970,10 @@ class WebGpuLlamaBackend
         final normalized = _normalizeBridgeRuntimeError(
           e,
           runtimeHints: runtimeHints,
-          remoteFetchBackendOptedIn: setup.remoteFetchBackendOptedIn,
+          remoteFetchBackendOptedIn: remoteFetchBackendOptedIn,
+          allowSingleThreadCore: allowSingleThreadCore,
         );
-        if (normalized != null) {
-          throw normalized;
-        }
-        throw _unmappedModelLoadError(e, url);
+        throw _redactedModelLoadError(normalized ?? e, sourceUrls);
       }
     }
 
@@ -1443,27 +1981,25 @@ class WebGpuLlamaBackend
       final normalized = _normalizeBridgeRuntimeError(
         lastError,
         runtimeHints: lastRuntimeHints,
-        remoteFetchBackendOptedIn: setup.remoteFetchBackendOptedIn,
+        remoteFetchBackendOptedIn: remoteFetchBackendOptedIn,
+        allowSingleThreadCore: allowSingleThreadCore,
       );
-      if (normalized != null) {
-        throw normalized;
-      }
-      throw _unmappedModelLoadError(lastError, url);
+      throw _redactedModelLoadError(normalized ?? lastError, sourceUrls);
     }
 
     throw StateError('WebGpuLlamaBackend: model load failed unexpectedly');
   }
 
-  /// Returns [error] unchanged when it is a [LlamaException] or an
-  /// [UnsupportedError], and otherwise a [LlamaModelException] whose details
-  /// are the error message with URL secrets redacted.
-  Object _unmappedModelLoadError(Object error, String url) {
-    if (error is LlamaException || error is UnsupportedError) {
-      return error;
+  Object _redactedModelLoadError(Object error, Iterable<String> sourceUrls) {
+    if (error is LlamaException) return error;
+    if (error is UnsupportedError) {
+      return UnsupportedError(
+        webGpuBridgeErrorText(error.message ?? '', sourceUrls: sourceUrls),
+      );
     }
     return LlamaModelException(
       'The Web runtime could not load the model.',
-      webGpuBridgeErrorText(error, sourceUrls: <String>[url]),
+      webGpuBridgeErrorText(error, sourceUrls: sourceUrls),
     );
   }
 
@@ -1903,6 +2439,8 @@ class WebGpuLlamaBackend
     List<LlamaContentPart>? parts,
     bool countPromptTokensInPenalties = false,
   }) {
+    final activeBridge = _activeBridge;
+    if (activeBridge != null) webGpuThrowIfModelUnloaded(activeBridge);
     final capabilities = _completionCapabilities;
     if (countPromptTokensInPenalties &&
         !capabilities.penaltyPromptTokensWithGrammar) {
@@ -1920,7 +2458,7 @@ class WebGpuLlamaBackend
       );
     }
     if (params.presencePenalty != 0.0 && !capabilities.presencePenalty) {
-      throw UnsupportedError(
+      throw LlamaUnsupportedException(
         'WebGPU presence penalty needs bridge assets whose '
         'getCompletionCapabilities() reports presencePenalty; the loaded '
         'assets do not.',
@@ -1934,11 +2472,31 @@ class WebGpuLlamaBackend
       );
     }
     final thinkingBudget = params.thinkingBudget;
+    if (thinkingBudget is ResolvedThinkingBudget &&
+        (!capabilities.thinkingBudgetMultiEnd ||
+            !capabilities.thinkingBudget)) {
+      throw LlamaUnsupportedException(webGpuThinkingBudgetMultiEndRequired);
+    }
     if (thinkingBudget != null && !capabilities.thinkingBudget) {
-      throw UnsupportedError(
-        'WebGPU thinking-budget control needs bridge assets whose '
+      throw LlamaUnsupportedException(
+        'WebGPU thinking-budget control needs bridge assets v0.1.54+ whose '
         'getCompletionCapabilities() reports thinkingBudget; the loaded '
         'assets do not.',
+      );
+    }
+    final grammar = params.grammar;
+    final keepGrammarApplied =
+        thinkingBudget != null &&
+        grammar != null &&
+        !params.grammarLazy &&
+        ToolCallGrammarUtils.keepsAppliedThroughThought(grammar);
+    if (keepGrammarApplied && !capabilities.thinkingBudgetPauseGrammar) {
+      throw LlamaUnsupportedException(
+        'WebGPU thinking-budget control with an eager grammar rooted at '
+        'think-body or seed-thought needs bridge assets v0.1.84+ whose '
+        'getCompletionCapabilities() reports thinkingBudgetPauseGrammar; '
+        'the loaded core pauses every grammar while the model reasons, so '
+        'the reply would not be constrained.',
       );
     }
     final speculativeConfig = params.resolvedSpeculativeDecodingConfig;
@@ -1991,7 +2549,9 @@ class WebGpuLlamaBackend
         ? null
         : _bridgeThinkingBudget(
             thinkingBudget,
+            params,
             hasMediaParts: mediaParts != null,
+            pauseGrammar: !keepGrammarApplied,
           );
     final speculative = resolveWebGpuSpeculativeRequest(
       params,
@@ -2317,8 +2877,10 @@ class WebGpuLlamaBackend
   /// Validates [budget] as native llama.cpp generation does and converts it
   /// for the bridge.
   WebGpuThinkingBudgetOptions _bridgeThinkingBudget(
-    ThinkingBudget budget, {
+    ThinkingBudget budget,
+    GenerationParams params, {
     required bool hasMediaParts,
+    required bool pauseGrammar,
   }) {
     if (budget.maxTokens < 0 || budget.maxTokens > _maxThinkingBudgetTokens) {
       throw RangeError.range(
@@ -2347,12 +2909,26 @@ class WebGpuLlamaBackend
         'selected chat template automatically.',
       );
     }
-    return WebGpuThinkingBudgetOptions(
+    final options = WebGpuThinkingBudgetOptions(
       maxTokens: budget.maxTokens,
       startTag: startTag,
       endTag: endTag,
       forcedMessage: budget.forcedMessage ?? '',
     );
+    if (budget is ResolvedThinkingBudget) {
+      options.naturalEndTags = budget.naturalEndTags
+          .map((tag) => tag.toJS)
+          .toList(growable: false)
+          .toJS;
+      final replayIndex = budget.replayEndIndexFor(params);
+      if (pauseGrammar && replayIndex != null) {
+        options.grammarReplayEndIndex = replayIndex;
+      }
+    }
+    // Sent only to keep a grammar applied, so every other request is
+    // unchanged on the wire.
+    if (!pauseGrammar) options.pauseGrammar = false;
+    return options;
   }
 
   @override
@@ -2385,6 +2961,7 @@ class WebGpuLlamaBackend
     int mmContextHandle,
   ) async {
     final bridge = _requireBridge();
+    webGpuThrowIfModelUnloaded(bridge);
     if (!_mmContextActive) {
       return const BackendTextToSpeechCapabilities(
         isSupported: false,
@@ -2403,6 +2980,7 @@ class WebGpuLlamaBackend
 
     try {
       final raw = await _toFuture(bridge.getTextToSpeechCapabilities());
+      webGpuThrowIfModelUnloaded(bridge);
       if (raw == null || !raw.isA<JSObject>()) {
         return const BackendTextToSpeechCapabilities(
           isSupported: false,
@@ -2458,7 +3036,10 @@ class WebGpuLlamaBackend
         supportsSpeakerReference:
             _jsBoolProperty(value, 'supportsSpeakerReference') == true,
         supportsCancellation: true,
+        incrementalAudioUnsupportedReason: _webTtsStreamingUnsupportedReason,
       );
+    } on LlamaModelUnloadedException {
+      rethrow;
     } catch (error) {
       return BackendTextToSpeechCapabilities(
         isSupported: false,
@@ -2475,6 +3056,9 @@ class WebGpuLlamaBackend
     BackendTextToSpeechRequest request, {
     void Function(BackendTextToSpeechProgress progress)? onProgress,
   }) async {
+    if (request.streamAudio) {
+      throw LlamaUnsupportedException(_webTtsStreamingUnsupportedReason);
+    }
     if (request.speakerAudioPath != null) {
       throw LlamaUnsupportedException(
         'Web text-to-speech speaker references require encoded bytes; '
@@ -2680,6 +3264,7 @@ class WebGpuLlamaBackend
       mediaUnsupportedReason: _mediaEmbeddingRequirement,
     );
     final bridge = _bridge!;
+    webGpuThrowIfModelUnloaded(bridge);
     final epoch = _embeddingCancelEpoch;
     void checkCancelled() {
       if (!identical(bridge, _activeBridge) || epoch != _embeddingCancelEpoch) {
@@ -2707,6 +3292,7 @@ class WebGpuLlamaBackend
       throw _mediaEmbeddingError(error);
     }
     checkCancelled();
+    webGpuThrowIfModelUnloaded(bridge);
     if (!value.isA<JSObject>()) return legacy;
     final object = value as JSObject;
     final version = object.getProperty<JSAny?>('apiVersion'.toJS)?.dartify();
@@ -2856,6 +3442,8 @@ class WebGpuLlamaBackend
   }
 
   static LlamaException _mediaEmbeddingError(Object error) {
+    final unloaded = webGpuModelUnloadedError(error);
+    if (unloaded != null) return unloaded;
     final code = _embeddingBridgeCode(error);
     // Only known stable codes cross this boundary; diagnostics may carry media,
     // paths or URLs. Unknown codes are untrusted input too.
@@ -3104,7 +3692,13 @@ class WebGpuLlamaBackend
     }
 
     if (value.isA<JSPromise>()) {
-      return (value as JSPromise<JSAny?>).toDart;
+      try {
+        return await (value as JSPromise<JSAny?>).toDart;
+      } catch (error) {
+        final unloaded = webGpuModelUnloadedError(error);
+        if (unloaded != null) throw unloaded;
+        rethrow;
+      }
     }
 
     return value;
@@ -3351,31 +3945,44 @@ class WebGpuLlamaBackend
     String action,
     Object error,
     String path,
-  ) => LlamaStateException(
-    'The Web runtime could not $action the state.',
-    webGpuBridgeErrorText(error, sourceUrls: <String>[path]),
-  );
+  ) =>
+      webGpuModelUnloadedError(error) ??
+      LlamaStateException(
+        'The Web runtime could not $action the state.',
+        webGpuBridgeErrorText(error, sourceUrls: <String>[path]),
+      );
 
   @override
   Future<Map<String, String>> modelMetadata(int modelHandle) async {
     final bridge = _requireBridge();
     final metadata = bridge.getModelMetadata();
-    if (metadata == null) {
-      return <String, String>{};
+    final out = <String, String>{};
+    final assetUrls = _bridgeAssetUrls(
+      singleThread: _singleThreadPreflightNotes != null,
+    ).toList();
+    if (metadata != null) {
+      final keys = _objectKeys(metadata);
+      for (int i = 0; i < keys.length; i++) {
+        final key = (keys.getProperty(i.toJS) as JSString).toDart;
+        final value = metadata.getProperty(key.toJS);
+        final text = value.isA<JSString>()
+            ? (value as JSString).toDart
+            : value.isA<JSNumber>()
+            ? (value as JSNumber).toDartInt.toString()
+            : value.toString();
+        out[key] = key.startsWith('llamadart.webgpu.')
+            ? webGpuBridgeErrorText(text, sourceUrls: assetUrls)
+            : text;
+      }
     }
 
-    final out = <String, String>{};
-    final keys = _objectKeys(metadata);
-    for (int i = 0; i < keys.length; i++) {
-      final key = (keys.getProperty(i.toJS) as JSString).toDart;
-      final value = metadata.getProperty(key.toJS);
-      if (value.isA<JSString>()) {
-        out[key] = (value as JSString).toDart;
-      } else if (value.isA<JSNumber>()) {
-        out[key] = (value as JSNumber).toDartInt.toString();
-      } else {
-        out[key] = value.toString();
-      }
+    final preflightNotes = _singleThreadPreflightNotes;
+    if (preflightNotes != null) {
+      const key = 'llamadart.webgpu.runtime_notes';
+      final notes = out[key];
+      out[key] = notes == null || notes.isEmpty
+          ? preflightNotes
+          : '$notes;$preflightNotes';
     }
     return out;
   }
@@ -3451,19 +4058,51 @@ class WebGpuLlamaBackend
   ) async {
     final bridge = _requireBridge();
     mmProjPath = webGpuDocumentUrl(mmProjPath);
-    final cachedBlobUrl = await _cachedModelBlobUrlFor(mmProjPath);
-    final projectorPath = cachedBlobUrl ?? mmProjPath;
+    final supportsCacheQuery = _supportsModelCacheQuery(bridge);
+    final cacheUrl = webGpuPersistentCacheUrl(mmProjPath);
+    final cachedBlobUrl = supportsCacheQuery
+        ? null
+        : await _cachedModelBlobUrlFor(cacheUrl);
     var retainedCachedBlobUrl = false;
 
     try {
       final JSAny? result;
       try {
-        result = await _toFuture(bridge.loadMultimodalProjector(projectorPath));
+        final load = supportsCacheQuery
+            ? bridge.loadMultimodalProjector(
+                cacheUrl ?? mmProjPath,
+                WebGpuProjectorLoadOptions(
+                  useCache: cacheUrl != null,
+                  cacheName: _defaultModelCacheName,
+                ),
+              )
+            : bridge.loadMultimodalProjector(cachedBlobUrl ?? mmProjPath);
+        result = await _toFuture(load);
       } catch (error) {
+        final unloaded = webGpuModelUnloadedError(error);
+        if (unloaded != null) throw unloaded;
+        final stagingError = webGpuModelStagingError(
+          error,
+          sourceUrls: [mmProjPath],
+        );
+        if (stagingError != null) throw stagingError;
         throw LlamaModelException(
           'The Web runtime could not load the multimodal projector.',
           webGpuBridgeErrorText(error, sourceUrls: <String>[mmProjPath]),
         );
+      }
+      final unverifiedStaging = _verifyJsBackedModelStaging(
+        bridge,
+        projector: true,
+      );
+      if (unverifiedStaging != null) {
+        _mmContextActive = true;
+        try {
+          await multimodalContextFree(1);
+        } catch (_) {
+          // Keep the staging mismatch when projector cleanup also fails.
+        }
+        throw unverifiedStaging;
       }
       _releaseCachedMmProjectorBlobUrl();
       if (cachedBlobUrl != null) {
@@ -3472,7 +4111,8 @@ class WebGpuLlamaBackend
       }
       _mmContextActive = true;
       _resetWebGpuMultimodalWarmupState();
-      if (bridge.supportsVision() ?? false) {
+      if ((bridge.supportsVision() ?? false) &&
+          !await _projectorEmbedsMedia()) {
         await _ensureWebGpuMultimodalWarmup(
           bridge,
           isCpuMultimodalRuntime: _isCpuRuntimeForMultimodal(bridge),
@@ -3495,6 +4135,17 @@ class WebGpuLlamaBackend
     }
   }
 
+  // The warmup completion leaves llama.cpp's causal attention enabled, which
+  // the bridge reports as media embeddings being unsupported (#1971).
+  Future<bool> _projectorEmbedsMedia() async {
+    try {
+      final capabilities = await getEmbeddingCapabilities(1);
+      return capabilities.image || capabilities.audio;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _releaseCachedMmProjectorBlobUrl() {
     final blobUrl = _cachedMmProjectorBlobUrl;
     _cachedMmProjectorBlobUrl = null;
@@ -3503,14 +4154,16 @@ class WebGpuLlamaBackend
     }
   }
 
-  Future<String?> _cachedModelBlobUrlFor(String sourceUrl) async {
-    final uri = Uri.tryParse(sourceUrl);
-    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
-      return null;
-    }
-    if (hasPersistentCacheSensitiveUrlParts(sourceUrl)) {
-      return null;
-    }
+  bool _supportsModelCacheQuery(LlamaWebGpuBridge bridge) {
+    final constructor = bridge.getProperty<JSAny?>('constructor'.toJS);
+    if (!constructor.isA<JSObject>()) return false;
+    final flag =
+        (constructor as WebGpuBridgeConstructor).supportsModelCacheQuery;
+    return flag.isA<JSBoolean>() && (flag as JSBoolean).toDart;
+  }
+
+  Future<String?> _cachedModelBlobUrlFor(String? sourceUrl) async {
+    if (sourceUrl == null) return null;
 
     try {
       final caches = globalContext.getProperty<JSAny?>('caches'.toJS);
@@ -3520,7 +4173,9 @@ class WebGpuLlamaBackend
 
       final cache = await window.caches.open(_defaultModelCacheName).toDart;
       final cachedResponse = await cache.match(sourceUrl.toJS).toDart;
-      if (cachedResponse == null) {
+      if (cachedResponse == null ||
+          !cachedResponse.ok ||
+          cachedResponse.status == 204) {
         return null;
       }
 
@@ -3531,16 +4186,22 @@ class WebGpuLlamaBackend
     }
   }
 
-  Future<bool> _isModelResponseCachedForUrl(String sourceUrl) async {
-    final uri = Uri.tryParse(sourceUrl);
-    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
-      return false;
-    }
-    if (hasPersistentCacheSensitiveUrlParts(sourceUrl)) {
-      return false;
-    }
+  Future<bool> _isModelResponseCachedForUrl(
+    LlamaWebGpuBridge bridge,
+    String? sourceUrl,
+  ) async {
+    if (sourceUrl == null) return false;
 
     try {
+      if (_supportsModelCacheQuery(bridge)) {
+        final hit = await bridge
+            .isModelCached(
+              sourceUrl,
+              WebGpuCacheQueryOptions(cacheName: _defaultModelCacheName),
+            )
+            .toDart;
+        return hit.toDart;
+      }
       final caches = globalContext.getProperty<JSAny?>('caches'.toJS);
       if (caches == null || !caches.isA<JSObject>()) {
         return false;
@@ -3548,7 +4209,9 @@ class WebGpuLlamaBackend
 
       final cache = await window.caches.open(_defaultModelCacheName).toDart;
       final cachedResponse = await cache.match(sourceUrl.toJS).toDart;
-      return cachedResponse != null;
+      return cachedResponse != null &&
+          cachedResponse.ok &&
+          cachedResponse.status != 204;
     } catch (_) {
       return false;
     }
@@ -3582,6 +4245,7 @@ class WebGpuLlamaBackend
       return false;
     }
 
+    webGpuThrowIfModelUnloaded(bridge);
     return bridge.supportsVision() ?? false;
   }
 
@@ -3596,6 +4260,7 @@ class WebGpuLlamaBackend
       return false;
     }
 
+    webGpuThrowIfModelUnloaded(bridge);
     return bridge.supportsAudio() ?? false;
   }
 

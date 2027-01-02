@@ -1,9 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:localmind/core/utils/system_insets.dart';
+import 'package:localmind/core/logger/app_logger.dart';
 import 'package:localmind/l10n/app_localizations.dart';
 import 'package:localmind/core/providers/storage_providers.dart';
 import 'package:localmind/core/services/data_backup_service.dart';
@@ -26,6 +25,7 @@ import 'components/top_bar/persona_indicator.dart';
 import 'components/top_bar/screen_app_bar.dart';
 import 'components/message_list/message_area.dart';
 import 'components/chat_bottom_bar.dart';
+import 'components/tool_approval_dialog.dart';
 import 'package:localmind/core/models/enums.dart';
 import 'package:localmind/features/conversations/views/components/conversation_list.dart';
 import 'package:localmind/features/personas/views/components/persona_picker_sheet.dart';
@@ -87,8 +87,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       (previous, next) {
         if (next != null && !_isApprovalDialogOpen) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || _isApprovalDialogOpen) return;
-            _showToolApprovalDialog(context, next);
+            if (!mounted || _isApprovalDialogOpen || !next.isOpen) return;
+            _showToolApprovalDialog(this.context, next);
           });
         }
       },
@@ -172,8 +172,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final title = isTemporary
         ? AppLocalizations.of(context)!.temporary_chat
         : activeConv?.title;
-    final text = ExportService.exportAsText(messages, title: title);
-    await ShareService.shareText(text, subject: title);
+    try {
+      final text = ExportService.exportAsText(messages, title: title);
+      await ShareService.shareText(text, subject: title);
+    } catch (error) {
+      Log.warning('Sharing conversation failed: $error');
+      if (!context.mounted) return;
+      _showActionError(context, error);
+    }
+  }
+
+  void _showActionError(BuildContext context, Object error) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          AppLocalizations.of(context)!.error_with_message(error.toString()),
+        ),
+      ),
+    );
   }
 
   Future<void> _exportConversation(BuildContext context) async {
@@ -186,15 +202,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ? AppLocalizations.of(context)!.temporary_chat
         : activeConv?.title;
 
-    final content = activeConv != null && !isTemporary
-        ? DataBackupService().exportConversationAsJson(
-            ref.read(databaseProvider).store,
-            activeConv.id,
-          )
-        : await ExportService.exportAsMarkdown(messages, title: title);
+    try {
+      final exportAsJson = activeConv != null && !isTemporary;
+      final content = exportAsJson
+          ? DataBackupService().exportConversationAsJson(
+              ref.read(databaseProvider).store,
+              activeConv.id,
+            )
+          : await ExportService.exportAsMarkdown(messages, title: title);
 
-    if (!context.mounted) return;
-    await showExportChoiceDialog(context, content: content, subject: title);
+      if (!context.mounted) return;
+      await showExportChoiceDialog(
+        context,
+        content: content,
+        subject: title,
+        format: exportAsJson ? ShareTextFormat.json : ShareTextFormat.markdown,
+      );
+    } catch (error) {
+      Log.warning('Exporting conversation failed: $error');
+      if (!context.mounted) return;
+      _showActionError(context, error);
+    }
   }
 
   void _showRenameDialog(BuildContext context, Conversation conversation) {
@@ -206,56 +234,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     PendingToolApproval approval,
   ) {
     setState(() => _isApprovalDialogOpen = true);
-    final l10n = AppLocalizations.of(context)!;
 
-    showShadDialog<bool>(
+    showShadDialog<ToolApprovalChoice>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => ShadDialog.alert(
-        title: Text('${l10n.execute_tool_title}: ${approval.toolCall.name}?'),
-        description: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.execute_tool_request_desc),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  const JsonEncoder.withIndent(
-                    '  ',
-                  ).convert(approval.toolCall.arguments),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          ShadButton.outline(
-            child: Text(l10n.reject),
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
-          ShadButton(
-            child: Text(l10n.approve),
-            onPressed: () => Navigator.of(context).pop(true),
-          ),
-        ],
+      builder: (context) => ToolApprovalDialog(
+        toolCall: approval.toolCall,
+        serverLabel: approval.grant?.serverLabel,
+        canAlwaysAccept: approval.grant != null,
+        requestClosed: approval.closed,
       ),
-    ).then((value) {
+    ).then((choice) {
       // `mounted` must guard every ref-touching branch here, not just the
       // setState — calling `ref.read` on a deactivated State throws
       // "Using 'ref' when a widget is about to or has been unmounted is unsafe".
       if (!mounted) return;
       setState(() => _isApprovalDialogOpen = false);
-      ref.read(chatProvider.notifier).approveTool(value ?? false);
+      // Every answer goes to the request this dialog opened for. If that
+      // request has timed out, the answer is dropped and nothing is granted.
+      final notifier = ref.read(chatProvider.notifier);
+      switch (choice ?? ToolApprovalChoice.reject) {
+        case ToolApprovalChoice.reject:
+          notifier.approveTool(approval, false);
+        case ToolApprovalChoice.once:
+          notifier.approveTool(approval, true);
+        case ToolApprovalChoice.alwaysInConversation:
+          notifier.approveToolAlways(approval, everywhere: false);
+        case ToolApprovalChoice.alwaysEverywhere:
+          notifier.approveToolAlways(approval, everywhere: true);
+      }
+      // A request that arrived while this dialog was still closing was not
+      // shown, because a dialog was open. Ask about it now.
+      final next = ref.read(chatProvider).pendingToolApproval;
+      if (next != null && !identical(next, approval) && next.isOpen) {
+        _showToolApprovalDialog(this.context, next);
+      }
     });
   }
 }
@@ -338,7 +351,7 @@ class _ChatBody extends ConsumerWidget {
           onTap: () => showPersonaPickerSheet(context),
           onClear: () => _clearPersonas(ref),
         ),
-        const NotificationPermissionBanner(),
+        if (messages.isNotEmpty) const NotificationPermissionBanner(),
         if (selectedModel?.isImageGeneration != true &&
             (connectionStatus == ConnectionStatus.disconnected ||
                 connectionStatus == ConnectionStatus.error))

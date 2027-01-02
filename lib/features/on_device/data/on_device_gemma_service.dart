@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:flutter_gemma/flutter_gemma.dart';
-import 'package:flutter_gemma_builtin_ai/flutter_gemma_builtin_ai.dart';
-import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/inference/local_inference.dart';
@@ -32,6 +32,7 @@ abstract interface class OnDeviceInferenceService {
     String? systemInstruction,
     List<Tool> tools,
     bool? supportImage,
+    int? maxTokens,
   });
 
   /// Rebuilds the native engine after a failed inference left it unusable.
@@ -46,7 +47,22 @@ bool isCorruptedOnDeviceEngineError(Object error) {
   return message.contains('failed to invoke the compiled model') ||
       message.contains('per_layer_embedding_lookup') ||
       message.contains('failed_precondition') ||
-      message.contains('internal: error');
+      message.contains('internal: error') ||
+      message.contains('client shut down') ||
+      message.contains('model is closed') ||
+      message.contains('model was closed') ||
+      message.contains('unusable after a llama.cpp exception');
+}
+
+/// Whether [error] indicates the prompt or conversation exceeded the active
+/// on-device model's context window or KV-cache token limit.
+bool isOnDeviceContextLimitError(Object error) {
+  final message = error.toString().toLowerCase();
+  return message.contains('contextlimitexception') ||
+      message.contains('exceeding the maximum number of tokens allowed') ||
+      message.contains('input token count does not fit') ||
+      message.contains('context window space left') ||
+      (message.contains('resource_exhausted') && message.contains('token'));
 }
 
 /// How long a teardown waits for a stopped native generation to wind down
@@ -68,6 +84,45 @@ class NativeGenerationDrainTimeout extends TimeoutException {
         'Native generation is still stopping; retry once it finishes.',
         duration,
       );
+}
+
+/// The backend to request for the vision encoder, which LiteRT otherwise runs
+/// on the CPU even when the GPU is selected. Null keeps the engine's choice.
+/// Android only: LiteRT's vision encoders do not prepare on the Metal delegate
+/// (LiteRT-LM#2461).
+@visibleForTesting
+PreferredBackend? preferredVisionBackendFor({
+  required PreferredBackend backend,
+  required bool supportsVision,
+  required bool isBuiltIn,
+  required TargetPlatform platform,
+}) =>
+    supportsVision &&
+        !isBuiltIn &&
+        backend == PreferredBackend.gpu &&
+        platform == TargetPlatform.android
+    ? PreferredBackend.gpu
+    : null;
+
+/// Loads with [visionBackend], and once more without it if that fails or if
+/// [isUsable] rejects the result.
+@visibleForTesting
+Future<T> loadWithVisionFallback<T>({
+  required PreferredBackend? visionBackend,
+  required Future<T> Function(PreferredBackend? visionBackend) load,
+  bool Function(T model)? isUsable,
+  Future<void> Function(T model)? discard,
+}) async {
+  if (visionBackend == null) return load(null);
+  try {
+    final model = await load(visionBackend);
+    if (isUsable == null || isUsable(model)) return model;
+    Log.warning('Vision on $visionBackend degraded the model, reloading');
+    await discard?.call(model);
+  } catch (e) {
+    Log.warning('Could not load the vision encoder on $visionBackend: $e');
+  }
+  return load(null);
 }
 
 @visibleForTesting
@@ -233,7 +288,14 @@ class _GemmaInferenceSession implements OnDeviceInferenceSession {
 }
 
 class OnDeviceGemmaService implements OnDeviceInferenceService {
-  OnDeviceGemmaService({this.onNativeWorkChanged, this.coordinator});
+  OnDeviceGemmaService({
+    this.onNativeWorkChanged,
+    this.modelResolver,
+    this.coordinator,
+  });
+
+  /// Resolves an [OnDeviceModel] by id, including imported models.
+  final OnDeviceModel Function(String modelId)? modelResolver;
 
   final InferenceCoordinator? coordinator;
 
@@ -252,6 +314,16 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
 
   InferenceModel? _model;
   String? _currentModelId;
+
+  OnDeviceModel _resolveModel(String modelId) {
+    final resolved = modelResolver?.call(modelId);
+    if (resolved != null) return resolved;
+    return OnDeviceModel.allCuratedModels.firstWhere(
+      (model) => model.id == modelId,
+      orElse: () => throw StateError('Model not found: $modelId'),
+    );
+  }
+
   PreferredBackend? _currentBackend;
   int _currentMaxTokens = defaultMaxTokens;
   bool _isDisposed = false;
@@ -263,10 +335,12 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
   bool get currentModelSupportsVision {
     final id = _currentModelId;
     if (id == null) return false;
-    final model = OnDeviceModel.allCuratedModels
-        .where((m) => m.id == id || m.fileName == id)
-        .firstOrNull;
-    return model?.supportsVision ?? false;
+    try {
+      final model = _resolveModel(id);
+      return model.supportsVision;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -280,28 +354,34 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
   /// The filename of the model restored by the native model manager on app
   /// restart (e.g. "Qwen3-0.6B.litertlm"), or null if no active model spec is
   /// set. This is a cheap synchronous read that does NOT load the engine.
-  String? get restoredActiveModelName => FlutterGemma.activeModelSpec?.name;
+  String? get restoredActiveModelName => FlutterEdgeAi.activeModelSpec?.name;
 
   /// Syncs the service's internal tracking to the native restored active model
   /// spec so that [createChat] can lazy-load the model on first use after a
   /// restart. Sets both [_currentModelId] and [_currentBackend] so the
   /// lazy-load path in [createChat] can actually trigger.
-  void syncFromRestoredSpec(PreferredBackend backend, {int? maxTokens}) {
+  void syncFromRestoredSpec(
+    PreferredBackend backend, {
+    int? maxTokens,
+    OnDeviceModel? model,
+  }) {
     final specName = restoredActiveModelName;
     if (specName == null) return;
 
-    final model = OnDeviceModel.allCuratedModels.firstWhere(
-      (m) => m.fileName == specName || m.id == specName,
-      orElse: () => throw StateError('No curated model for $specName'),
-    );
+    final resolvedModel =
+        model ??
+        OnDeviceModel.allCuratedModels.firstWhere(
+          (m) => m.fileName == specName || m.id == specName,
+          orElse: () => throw StateError('No curated model for $specName'),
+        );
 
-    _currentModelId = model.id;
+    _currentModelId = resolvedModel.id;
     _currentBackend = backend;
     if (maxTokens != null) _currentMaxTokens = maxTokens;
   }
 
   static Future<void> initialize({String? huggingFaceToken}) async {
-    await FlutterGemma.initialize(
+    await FlutterEdgeAi.initialize(
       inferenceEngines: const [LiteRtLmEngine(), BuiltInAiEngine()],
       huggingFaceToken: huggingFaceToken,
       maxDownloadRetries: 10,
@@ -312,38 +392,44 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     OnDeviceModel model, {
     void Function(int)? onProgress,
     String? token,
+    CancelToken? cancelToken,
   }) async {
     if (model.isBuiltIn) {
       Log.info('Installing built-in model ${model.id}');
       await BuiltInAi.ensureReady(onProgress: onProgress);
-      await FlutterGemma.installModel(
+      var builder = FlutterEdgeAi.installModel(
         modelType: ModelType.general,
         fileType: ModelFileType.builtIn,
-      ).fromBundled(model.fileName).install();
+      ).fromBundled(model.fileName);
+      if (cancelToken != null) builder = builder.withCancelToken(cancelToken);
+      await builder.install();
       Log.info('Built-in model ${model.id} ready');
       return;
     }
 
     Log.info('Installing model ${model.id} from ${model.huggingFaceUrl}');
 
-    await FlutterGemma.installModel(
-          modelType: model.flutterGemmaModelType,
-          fileType: ModelFileType.litertlm,
-        )
-        .fromNetwork(model.huggingFaceUrl, token: token, foreground: true)
-        .withProgress((progress) {
-          onProgress?.call(progress);
-        })
-        .install();
+    var builder = FlutterEdgeAi.installModel(
+      modelType: model.flutterGemmaModelType,
+      fileType: ModelFileType.litertlm,
+    ).fromNetwork(model.huggingFaceUrl, token: token, foreground: true);
+    if (cancelToken != null) {
+      builder = builder.withCancelToken(cancelToken);
+    }
+    await builder.withProgress((progress) {
+      onProgress?.call(progress);
+    }).install();
 
     Log.info('Model ${model.id} installed successfully');
   }
 
   Future<bool> isModelInstalled(String modelId) async {
-    final model = OnDeviceModel.allCuratedModels.firstWhere(
-      (m) => m.id == modelId || m.fileName == modelId,
-      orElse: () => throw Exception('Model not found: $modelId'),
-    );
+    final OnDeviceModel model;
+    try {
+      model = _resolveModel(modelId);
+    } catch (_) {
+      return false;
+    }
     if (model.isBuiltIn) {
       try {
         final availability = await BuiltInAi.availability();
@@ -352,11 +438,11 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
         }
       } catch (_) {}
     }
-    return FlutterGemma.isModelInstalled(model.fileName);
+    return FlutterEdgeAi.isModelInstalled(model.fileName);
   }
 
   Future<List<String>> getInstalledModelIds() async {
-    final installed = await FlutterGemma.listInstalledModels();
+    final installed = await FlutterEdgeAi.listInstalledModels();
     final installedSet = installed.toSet();
     final installedIds = <String>[];
 
@@ -369,11 +455,13 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
   }
 
   Future<void> deleteModel(String modelId) async {
-    final model = OnDeviceModel.allCuratedModels.firstWhere(
-      (m) => m.id == modelId || m.fileName == modelId,
-      orElse: () => throw Exception('Model not found: $modelId'),
-    );
-    await FlutterGemma.uninstallModel(model.fileName);
+    final OnDeviceModel model;
+    try {
+      model = _resolveModel(modelId);
+    } catch (_) {
+      return;
+    }
+    await FlutterEdgeAi.uninstallModel(model.fileName);
 
     if (model.isBuiltIn) {
       Log.info('Built-in model $modelId uninstalled');
@@ -407,10 +495,14 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     PreferredBackend backend, {
     int? maxTokens,
   }) async {
-    final effectiveMaxTokens = maxTokens ?? _currentMaxTokens;
     if (_isDisposed) {
       throw StateError('OnDeviceGemmaService has been disposed');
     }
+
+    final model = _resolveModel(modelId);
+    final effectiveMaxTokens = model.clampContextLength(
+      maxTokens ?? _currentMaxTokens,
+    );
 
     if (_model != null &&
         _currentModelId == modelId &&
@@ -428,17 +520,12 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
       'maxTokens=$effectiveMaxTokens',
     );
 
-    final model = OnDeviceModel.allCuratedModels.firstWhere(
-      (m) => m.id == modelId || m.fileName == modelId,
-      orElse: () => throw Exception('Model not found: $modelId'),
-    );
-
     final InferenceModelSpec spec;
     if (model.isBuiltIn) {
       await BuiltInAi.ensureReady();
-      final installed = await FlutterGemma.isModelInstalled(model.fileName);
+      final installed = await FlutterEdgeAi.isModelInstalled(model.fileName);
       if (!installed) {
-        await FlutterGemma.installModel(
+        await FlutterEdgeAi.installModel(
           modelType: ModelType.general,
           fileType: ModelFileType.builtIn,
         ).fromBundled(model.fileName).install();
@@ -450,21 +537,47 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
         fileType: ModelFileType.builtIn,
       );
     } else {
+      final ModelSource source;
+      if (model.localPath != null &&
+          model.localPath!.isNotEmpty &&
+          File(model.localPath!).existsSync()) {
+        source = ModelSource.file(model.localPath!);
+      } else if (model.huggingFaceUrl.trim().isNotEmpty) {
+        source = ModelSource.network(model.huggingFaceUrl);
+      } else {
+        throw StateError('LiteRT model has no loadable source: $modelId');
+      }
+
       spec = InferenceModelSpec(
         name: model.fileName,
-        modelSource: ModelSource.network(model.huggingFaceUrl),
+        modelSource: source,
         modelType: model.flutterGemmaModelType,
         fileType: ModelFileType.litertlm,
       );
     }
 
-    FlutterGemmaPlugin.instance.modelManager.setActiveModel(spec);
+    await FlutterEdgeAiPlugin.instance.modelManager.ensureModelReadyFromSpec(
+      spec,
+    );
 
-    _model = await FlutterGemma.getActiveModel(
-      maxTokens: effectiveMaxTokens,
-      preferredBackend: backend,
-      supportImage: model.supportsVision,
-      maxNumImages: model.supportsVision ? 5 : null,
+    _model = await loadWithVisionFallback<InferenceModel>(
+      visionBackend: preferredVisionBackendFor(
+        backend: backend,
+        supportsVision: model.supportsVision,
+        isBuiltIn: model.isBuiltIn,
+        platform: defaultTargetPlatform,
+      ),
+      load: (visionBackend) => FlutterEdgeAi.getActiveModel(
+        maxTokens: effectiveMaxTokens,
+        preferredBackend: backend,
+        preferredVisionBackend: visionBackend,
+        supportImage: model.supportsVision,
+        maxNumImages: model.supportsVision ? 5 : null,
+      ),
+      // LiteRT answers a failed GPU load by running the text model on the
+      // CPU; the GPU vision encoder must not cost the text model its GPU.
+      isUsable: (loaded) => loaded.activeBackend != PreferredBackend.cpu,
+      discard: (loaded) => loaded.close(),
     );
     _currentModelId = modelId;
     _currentBackend = backend;
@@ -478,11 +591,13 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     String? systemInstruction,
     List<Tool> tools = const [],
     bool? supportImage,
+    int? maxTokens,
   }) => _lifecycle.run(
     () => _createChat(
       systemInstruction: systemInstruction,
       tools: tools,
       supportImage: supportImage,
+      maxTokens: maxTokens,
     ),
   );
 
@@ -490,12 +605,32 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     String? systemInstruction,
     List<Tool> tools = const [],
     bool? supportImage,
+    int? maxTokens,
   }) async {
     if (_isDisposed) throw StateError('OnDeviceGemmaService has been disposed');
     if (_sessions.any((session) => session.isStopping)) {
       throw NativeGenerationDrainTimeout(onDeviceGenerationDrainTimeout);
     }
-    await _ensureModelLoaded();
+    if (maxTokens != null &&
+        maxTokens > 0 &&
+        _currentModelId != null &&
+        _currentBackend != null) {
+      int requested = maxTokens;
+      try {
+        requested = _resolveModel(
+          _currentModelId!,
+        ).clampContextLength(maxTokens);
+      } catch (_) {}
+      if (_model == null || _currentMaxTokens != requested) {
+        await _loadModel(
+          _currentModelId!,
+          _currentBackend!,
+          maxTokens: requested,
+        );
+      }
+    } else {
+      await _ensureModelLoaded();
+    }
 
     try {
       return await _openChat(
@@ -535,24 +670,13 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     bool? supportImage,
   }) async {
     final visionEnabled = currentModelSupportsVision && (supportImage ?? true);
-    // createChat() keeps one native conversation per model and deletes the
-    // previous one first, so a reply still decoding there must stop before.
-    if (_model!.fileType != ModelFileType.builtIn && visionEnabled) {
-      await _drainGenerations();
-    }
     final model = _model!;
-
     final InferenceChat chat;
-    if (model.fileType == ModelFileType.builtIn) {
-      chat = await model.createChat(
-        systemInstruction: systemInstruction,
-        tools: tools,
-        supportsFunctionCalls: tools.isNotEmpty,
-        supportImage: visionEnabled,
-      );
-    } else if (visionEnabled) {
-      // Multimodal .litertlm models MUST use createChat() (single-session)
-      // because openChat() (virtual concurrent session) rejects media.
+    if (model.fileType != ModelFileType.builtIn && visionEnabled) {
+      // Keep the native conversation path for multimodal models on backends
+      // where independent chats would use the shared conversation.
+      await _drainGenerations();
+      // ignore: deprecated_member_use
       chat = await model.createChat(
         systemInstruction: systemInstruction,
         tools: tools,
@@ -564,6 +688,7 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
         systemInstruction: systemInstruction,
         tools: tools,
         supportsFunctionCalls: tools.isNotEmpty,
+        supportImage: visionEnabled,
       );
     }
     late final DrainingInferenceSession session;
@@ -624,13 +749,28 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
       if (staleModel != null) {
         await _drainGenerations();
         for (final session in _sessions.toList()) {
-          await session.close();
+          try {
+            await session.close();
+          } on NativeGenerationDrainTimeout {
+            rethrow;
+          } catch (error) {
+            Log.warning(
+              'Error closing on-device session during recovery: $error',
+            );
+            _sessions.remove(session);
+          }
         }
         try {
           await staleModel.close();
         } catch (error) {
-          Log.warning('Error awaiting stale Gemma model shutdown: $error');
-          rethrow;
+          if (_isClosedClientError(error)) {
+            Log.warning(
+              'On-device model was already closed during recovery: $error',
+            );
+          } else {
+            Log.warning('Error awaiting stale Gemma model shutdown: $error');
+            rethrow;
+          }
         }
       }
       _model = null;
@@ -648,17 +788,35 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
   Future<void> unloadModel() => _lifecycle.run(_unloadModel);
 
   Future<void> _unloadModel() async {
-    if (_model != null) {
-      await _drainGenerations();
-      for (final session in _sessions.toList()) {
-        await session.close();
-      }
+    final model = _model;
+    if (model == null) {
+      _currentModelId = null;
+      _currentBackend = null;
+      return;
+    }
+
+    await _drainGenerations();
+    for (final session in _sessions.toList()) {
       try {
-        await _model!.close();
+        await session.close();
+      } on NativeGenerationDrainTimeout {
+        rethrow;
       } catch (e) {
+        Log.warning('Error closing on-device session during unload: $e');
+        _sessions.remove(session);
+      }
+    }
+
+    try {
+      await model.close();
+    } catch (e) {
+      if (_isClosedClientError(e)) {
+        Log.warning('On-device model was already closed during unload: $e');
+      } else {
         Log.error('Error closing model: $e');
         rethrow;
       }
+    } finally {
       _model = null;
       _currentModelId = null;
       _currentBackend = null;
@@ -674,7 +832,7 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
     );
   }
 
-  /// Migrate models from old custom download location to flutter_gemma storage.
+  /// Migrate models from old custom download location to Flutter Edge AI storage.
   /// Returns the number of models migrated.
   static Future<int> migrateOldModels() async {
     try {
@@ -689,15 +847,15 @@ class OnDeviceGemmaService implements OnDeviceInferenceService {
           final fileName = entity.path.split('/').last;
           final modelId = fileName.replaceAll('.litertlm', '');
 
-          // Check if already registered in flutter_gemma
-          final alreadyInstalled = await FlutterGemma.isModelInstalled(
+          // Check if already registered in Flutter Edge AI
+          final alreadyInstalled = await FlutterEdgeAi.isModelInstalled(
             fileName,
           );
           if (alreadyInstalled) continue;
 
-          // Register the existing file with flutter_gemma
+          // Register the existing file with Flutter Edge AI
           try {
-            await FlutterGemma.installModel(
+            await FlutterEdgeAi.installModel(
               modelType: _inferModelType(modelId),
               fileType: ModelFileType.litertlm,
             ).fromFile(entity.path).install();

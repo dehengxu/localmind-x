@@ -1,3 +1,61 @@
+## 0.20.8
+
+- Update the installation example to core `0.20.8`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0-1`.
+
+## 0.20.7
+
+- Update the Apple SwiftPM pin to `leehack/stable-diffusion-native@v0.4.0-1` and require core `0.20.7` or later in the 0.20 series.
+
+## 0.20.6
+
+- Update the installation example to core `0.20.6`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.5
+
+- Update the installation example to core `0.20.5`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.4
+
+- Update the installation example to core `0.20.4`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.3
+
+- Update the installation example to core `0.20.3`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.2
+
+- Update the installation example to core `0.20.2`. Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.1
+
+- Refresh README installation guidance for core `0.20.1`; Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.4.0`.
+
+## 0.20.0
+
+- Pair with core `>=0.20.0 <0.21.0`; update Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.4.0`.
+- Refresh README installation guidance for core `0.20.0`.
+
+## 0.19.11
+
+- Updated Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.3.0-6`.
+
+- Refresh README installation guidance for core `0.19.11`.
+- Pair with core `>=0.19.11 <0.20.0`.
+
+## 0.19.10
+
+- Updated Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.3.0-4`.
+- Refresh README installation guidance for core `0.19.10`.
+- Pair with core `>=0.19.10 <0.20.0`.
+
+## 0.19.9
+
+- Refresh README installation guidance for core `0.19.9`; Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.3.0-3`.
+
+## 0.19.8
+
+- Refresh README installation guidance for core `0.19.8`; Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.3.0-3`.
+
 ## 0.19.7
 
 - Refresh README installation guidance for core `0.19.7`; Apple SwiftPM stays pinned to `leehack/stable-diffusion-native@v0.3.0-3`.

@@ -547,6 +547,34 @@ class ModelParams {
   /// multi-GPU hosts have no hardware evidence yet.
   final int moeCacheBytes;
 
+  /// Opt-in fit of a native llama.cpp GPU load to the free device memory.
+  ///
+  /// `null`, the default, loads as before: every requested layer is offloaded
+  /// whatever the GPU has free, and a driver that fails to allocate can crash
+  /// the process. With a value, a Linux or Windows GPU load first asks
+  /// llama.cpp how many layers fit, offloads only those and reports the
+  /// outcome through `LlamaEngine.getGpuMemoryFitReport`. When no layer fits,
+  /// [ComputeDevice.auto] loads on the CPU and [ComputeDevice.gpu] throws
+  /// `LlamaGpuMemoryFitException` before the model loads. A fit that fails
+  /// throws as well, and never falls back to a full load.
+  ///
+  /// On Windows, use `llamadart-native` v1.0.0-2 or later so both Vulkan and
+  /// CUDA free-memory figures count other processes' VRAM (v1.0.0-1 fixed
+  /// Vulkan only). For CUDA TCC or `GGML_CUDA_DEVICES` virtual devices where
+  /// system-wide free memory cannot be read, the fit fails closed with
+  /// `LlamaGpuMemoryFitException`.
+  ///
+  /// macOS, iOS and Android share memory between CPU and GPU, so a load there
+  /// is not fitted and the report says it was skipped. The Web and LiteRT-LM
+  /// reject a value. [validate] rejects fields the fit owns: [gpuLayers]
+  /// other than [maxGpuLayers], [tensorSplit], [splitMode]
+  /// [ModelSplitMode.row] and [ModelSplitMode.tensor], and [cpuMoeLayers].
+  ///
+  /// With several [gpuDevices] the load carries a tensor split, which the fit
+  /// cannot change: it succeeds only when the whole model fits as placed, and
+  /// throws `LlamaGpuMemoryFitException` otherwise.
+  final GpuMemoryFit? gpuMemoryFit;
+
   /// Web/WebGPU only: prefer the 64-bit (wasm64/mem64) bridge core.
   ///
   /// The default 32-bit core has a 4 GiB linear-memory limit, but large models
@@ -557,11 +585,27 @@ class ModelParams {
   /// reject a non-null value.
   final bool? preferMemory64;
 
-  /// Web/WebGPU only: approximate model size in bytes, used to decide whether
-  /// to load the mem64 core up front (instead of waiting for an out-of-memory
-  /// failure and retrying). `null` when unknown. Native llama.cpp and
-  /// LiteRT-LM reject a non-null value.
+  /// Web/WebGPU only: approximate model size in bytes, used for memory64 core
+  /// selection and automatic [jsBackedModelStaging]. `null` when unknown.
+  /// Native llama.cpp and LiteRT-LM reject a non-null value.
   final int? modelBytesHint;
+
+  /// Controls JavaScript-backed GGUF and projector staging on Web llama.cpp.
+  ///
+  /// `null` enables staging on Chromium when v0.1.93+ bridge assets confirm
+  /// a memory64 core, [modelBytesHint] is positive and at most 4 GiB, and
+  /// fetch-backed loading is not opted in. On a confirmed wasm32 single-thread
+  /// core, a size hint above 960 MiB and up to 3.75 GiB enables staging with
+  /// staging-capable assets. A larger hint throws [LlamaUnsupportedException]
+  /// before downloading. Other loads follow the bridge's browser policy,
+  /// including automatic staging on supported WebKit cores.
+  /// `true` requires staging-capable bridge assets
+  /// (v0.1.92+), worker and Wasm core, and prohibits fetch-backed model loading.
+  /// `false` explicitly disables JavaScript-backed staging.
+  ///
+  /// Native llama.cpp and LiteRT-LM reject either explicit value with
+  /// [LlamaUnsupportedException].
+  final bool? jsBackedModelStaging;
 
   /// Maximum number of GPU layers to safely offload all layers.
   static const int maxGpuLayers = 999;
@@ -657,8 +701,10 @@ class ModelParams {
     this.ropeFrequencyScale,
     this.cpuMoeLayers = 0,
     this.moeCacheBytes = 0,
+    this.gpuMemoryFit,
     this.preferMemory64,
     this.modelBytesHint,
+    this.jsBackedModelStaging,
   });
 
   ModelParams._copy(ModelParams other)
@@ -698,8 +744,10 @@ class ModelParams {
       ropeFrequencyScale = other.ropeFrequencyScale,
       cpuMoeLayers = other.cpuMoeLayers,
       moeCacheBytes = other.moeCacheBytes,
+      gpuMemoryFit = other.gpuMemoryFit,
       preferMemory64 = other.preferMemory64,
-      modelBytesHint = other.modelBytesHint;
+      modelBytesHint = other.modelBytesHint,
+      jsBackedModelStaging = other.jsBackedModelStaging;
 
   /// Validates the parameter combination. Throws [LlamaArgumentException]
   /// when a value is out of range or the combination is incompatible with
@@ -772,6 +820,7 @@ class ModelParams {
             'cpuMoeLayers (negative for every layer)',
       );
     }
+    _validateGpuMemoryFit();
     if ((cacheTypeK != KvCacheType.f16 || cacheTypeV != KvCacheType.f16) &&
         flashAttention == FlashAttention.disabled) {
       throw LlamaArgumentException(
@@ -838,6 +887,66 @@ class ModelParams {
         'mainGpu to a GPU index (0 or more).',
         name: 'mainGpu',
         invalidValue: mainGpu,
+      );
+    }
+  }
+
+  void _validateGpuMemoryFit() {
+    final fit = gpuMemoryFit;
+    if (fit == null) return;
+    if (fit.marginBytes < 0) {
+      throw _invalid(
+        'gpuMemoryFit.marginBytes',
+        fit.marginBytes,
+        'must be non-negative',
+      );
+    }
+    final minContextSize = fit.minContextSize;
+    if (minContextSize != null) {
+      if (minContextSize <= 0) {
+        throw _invalid(
+          'gpuMemoryFit.minContextSize',
+          minContextSize,
+          'must be positive when provided',
+        );
+      }
+      if (contextSize > 0) {
+        throw _invalid(
+          'gpuMemoryFit.minContextSize',
+          minContextSize,
+          'reduces only an automatic context, and contextSize is $contextSize; '
+              'set contextSize to 0 or drop minContextSize',
+        );
+      }
+    }
+    final cpuBackend =
+        preferredBackend == GpuBackend.cpu ||
+        preferredBackend == GpuBackend.blas;
+    if (device == ComputeDevice.cpu || cpuBackend) {
+      throw _invalid(
+        'gpuMemoryFit',
+        fit,
+        'fits a GPU load, and this load offloads none (device ${device.name}, '
+            'preferredBackend ${preferredBackend.name})',
+      );
+    }
+    if (gpuLayers >= 0 && gpuLayers != maxGpuLayers) {
+      throw _invalid(
+        'gpuLayers',
+        gpuLayers,
+        'is chosen by gpuMemoryFit; leave it at maxGpuLayers or negative',
+      );
+    }
+    if (tensorSplit != null ||
+        splitMode == ModelSplitMode.row ||
+        splitMode == ModelSplitMode.tensor ||
+        cpuMoeLayers != 0) {
+      throw _invalid(
+        'gpuMemoryFit',
+        fit,
+        'owns the tensor split and tensor buffer overrides, so it cannot '
+            'combine with tensorSplit, ModelSplitMode.row, ModelSplitMode.tensor '
+            'or cpuMoeLayers',
       );
     }
   }
@@ -1056,10 +1165,14 @@ class ModelParams {
     bool clearRopeFrequencyScale = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
+    GpuMemoryFit? gpuMemoryFit,
+    bool clearGpuMemoryFit = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
     bool clearModelBytesHint = false,
+    bool? jsBackedModelStaging,
+    bool clearJsBackedModelStaging = false,
   }) {
     return ModelParams(
       liteRtLmEmbeddingEngine:
@@ -1119,14 +1232,54 @@ class ModelParams {
           : (ropeFrequencyScale ?? this.ropeFrequencyScale),
       cpuMoeLayers: cpuMoeLayers ?? this.cpuMoeLayers,
       moeCacheBytes: moeCacheBytes ?? this.moeCacheBytes,
+      gpuMemoryFit: clearGpuMemoryFit
+          ? null
+          : (gpuMemoryFit ?? this.gpuMemoryFit),
       preferMemory64: clearPreferMemory64
           ? null
           : (preferMemory64 ?? this.preferMemory64),
       modelBytesHint: clearModelBytesHint
           ? null
           : (modelBytesHint ?? this.modelBytesHint),
+      jsBackedModelStaging: clearJsBackedModelStaging
+          ? null
+          : (jsBackedModelStaging ?? this.jsBackedModelStaging),
     );
   }
+}
+
+/// Opt-in fit of a native llama.cpp GPU load to free device memory; see
+/// [ModelParams.gpuMemoryFit].
+final class GpuMemoryFit {
+  /// Creates a fit that leaves [marginBytes] free on each GPU the load uses.
+  const GpuMemoryFit({
+    this.marginBytes = defaultMarginBytes,
+    this.minContextSize,
+  });
+
+  /// llama.cpp's own default: 1 GiB left free on each GPU.
+  static const int defaultMarginBytes = 1 << 30;
+
+  /// Free memory to leave on each GPU the load uses.
+  final int marginBytes;
+
+  /// With a [ModelParams.contextSize] of `0` or less, the smallest context
+  /// the fit may pick instead of the trained one. `null` never reduces the
+  /// context.
+  final int? minContextSize;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GpuMemoryFit &&
+      other.marginBytes == marginBytes &&
+      other.minContextSize == minContextSize;
+
+  @override
+  int get hashCode => Object.hash(marginBytes, minContextSize);
+
+  @override
+  String toString() =>
+      'GpuMemoryFit(marginBytes: $marginBytes, minContextSize: $minContextSize)';
 }
 
 /// [ModelParams] for a GGUF model, which llama.cpp runs natively and on the
@@ -1136,8 +1289,8 @@ class ModelParams {
 /// be set by mistake, and a load of a LiteRT-LM model with it throws
 /// `LlamaUnsupportedException`. Each field means what it does on
 /// [ModelParams]. [useMmap] and [useMlock] apply natively only, and
-/// [preferMemory64] and [modelBytesHint] on the Web only; a load elsewhere
-/// throws `LlamaUnsupportedException` naming them.
+/// [preferMemory64], [modelBytesHint], and [jsBackedModelStaging] apply only
+/// on Web. A load elsewhere throws `LlamaUnsupportedException` naming them.
 ///
 /// ```dart
 /// final engine = await LlamaEngine.load(
@@ -1175,8 +1328,10 @@ class LlamaCppModelParams extends ModelParams {
     super.ropeFrequencyScale,
     super.cpuMoeLayers,
     super.moeCacheBytes,
+    super.gpuMemoryFit,
     super.preferMemory64,
     super.modelBytesHint,
+    super.jsBackedModelStaging,
   });
 
   LlamaCppModelParams._copy(super.other) : super._copy();
@@ -1292,10 +1447,14 @@ class LlamaCppModelParams extends ModelParams {
     bool clearRopeFrequencyScale = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
+    GpuMemoryFit? gpuMemoryFit,
+    bool clearGpuMemoryFit = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
     bool clearModelBytesHint = false,
+    bool? jsBackedModelStaging,
+    bool clearJsBackedModelStaging = false,
   }) {
     _rejectCopyArguments('LlamaCppModelParams', 'LiteRtLmModelParams', {
       'liteRtLmEmbeddingEngine': liteRtLmEmbeddingEngine,
@@ -1351,10 +1510,14 @@ class LlamaCppModelParams extends ModelParams {
         clearRopeFrequencyScale: clearRopeFrequencyScale,
         cpuMoeLayers: cpuMoeLayers,
         moeCacheBytes: moeCacheBytes,
+        gpuMemoryFit: gpuMemoryFit,
+        clearGpuMemoryFit: clearGpuMemoryFit,
         preferMemory64: preferMemory64,
         clearPreferMemory64: clearPreferMemory64,
         modelBytesHint: modelBytesHint,
         clearModelBytesHint: clearModelBytesHint,
+        jsBackedModelStaging: jsBackedModelStaging,
+        clearJsBackedModelStaging: clearJsBackedModelStaging,
       ),
     );
   }
@@ -1564,10 +1727,14 @@ class LiteRtLmModelParams extends ModelParams {
     bool clearRopeFrequencyScale = false,
     int? cpuMoeLayers,
     int? moeCacheBytes,
+    GpuMemoryFit? gpuMemoryFit,
+    bool clearGpuMemoryFit = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
     bool clearModelBytesHint = false,
+    bool? jsBackedModelStaging,
+    bool clearJsBackedModelStaging = false,
   }) {
     _rejectCopyArguments('LiteRtLmModelParams', 'LlamaCppModelParams', {
       'splitMode': splitMode,
@@ -1590,15 +1757,19 @@ class LiteRtLmModelParams extends ModelParams {
       'ropeFrequencyScale': ropeFrequencyScale,
       'cpuMoeLayers': cpuMoeLayers,
       'moeCacheBytes': moeCacheBytes,
+      'gpuMemoryFit': gpuMemoryFit,
       'preferMemory64': preferMemory64,
       'modelBytesHint': modelBytesHint,
+      'jsBackedModelStaging': jsBackedModelStaging,
       if (clearGpuDevices) 'clearGpuDevices': true,
       if (clearTensorSplit) 'clearTensorSplit': true,
+      if (clearGpuMemoryFit) 'clearGpuMemoryFit': true,
       if (clearKvUnified) 'clearKvUnified': true,
       if (clearRopeFrequencyBase) 'clearRopeFrequencyBase': true,
       if (clearRopeFrequencyScale) 'clearRopeFrequencyScale': true,
       if (clearPreferMemory64) 'clearPreferMemory64': true,
       if (clearModelBytesHint) 'clearModelBytesHint': true,
+      if (clearJsBackedModelStaging) 'clearJsBackedModelStaging': true,
     });
     return LiteRtLmModelParams._copy(
       super.copyWith(

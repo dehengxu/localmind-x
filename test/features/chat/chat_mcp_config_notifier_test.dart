@@ -134,6 +134,47 @@ void main() {
       );
     });
 
+    test(
+      'imports OpenViking authentication and reuses it on restart',
+      () async {
+        const json = '''
+{
+  "mcpServers": {
+    "openviking": {
+      "url": "https://example.com/mcp",
+      "headers": {"Authorization": "Bearer example", "X-Test-Header": "test"}
+    }
+  }
+}
+''';
+        const headers = {
+          'Authorization': 'Bearer example',
+          'X-Test-Header': 'test',
+        };
+        final notifier = container.read(chatMcpConfigProvider.notifier);
+
+        expect(notifier.importIntegrationsFromJson(json), 1);
+        await notifier.connectionsReady;
+        expect(mcpServerManager.addedServers.single.headers, headers);
+
+        final restartedManager = RecordingMcpServerManager();
+        final restartedContainer = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(
+              await SharedPreferences.getInstance(),
+            ),
+            mcpServerManagerProvider.overrideWithValue(restartedManager),
+          ],
+        );
+        addTearDown(restartedContainer.dispose);
+        await restartedContainer
+            .read(chatMcpConfigProvider.notifier)
+            .connectionsReady;
+
+        expect(restartedManager.addedServers.single.headers, headers);
+      },
+    );
+
     test('addIntegrationFromInput connects an HTTPS MCP server', () {
       final notifier = container.read(chatMcpConfigProvider.notifier);
 
@@ -264,5 +305,40 @@ void main() {
       expect(container.read(chatMcpConfigProvider).integrations, isEmpty);
       expect(mcpServerManager.addedServers, isEmpty);
     });
+
+    test(
+      'importIntegrationsFromJson trims labels/URLs and skips empty or invalid entries',
+      () {
+        const jsonStr = '''
+{
+  "mcpServers": {
+    "   ": {
+      "url": "https://example.com/ignored"
+    },
+    "blank_url": {
+      "url": "   "
+    },
+    "invalid_url": {
+      "url": "ftp://example.com/mcp"
+    },
+    "  Trimmed Server  ": {
+      "url": "  https://example.com/mcp  "
+    }
+  }
+}
+''';
+
+        final notifier = container.read(chatMcpConfigProvider.notifier);
+        final count = notifier.importIntegrationsFromJson(jsonStr);
+
+        expect(count, 1);
+        final integration = container
+            .read(chatMcpConfigProvider)
+            .integrations
+            .single;
+        expect(integration.serverLabel, 'Trimmed Server');
+        expect(integration.serverUrl, 'https://example.com/mcp');
+      },
+    );
   });
 }

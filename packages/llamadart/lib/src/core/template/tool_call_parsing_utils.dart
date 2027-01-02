@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../exceptions.dart';
+import '../grammar/json_schema_converter.dart';
 import '../grammar/json_value_depth.dart';
 import '../models/chat/completion_chunk.dart';
 
@@ -233,6 +234,54 @@ class ToolCallParsingUtils {
     return decodeJsonValue(out.toString());
   }
 
+  /// Decodes [payload], a JSON list of calls whose last call ends inside its
+  /// last string argument, as the unclosed alternative of
+  /// `ToolCallGrammarUtils.buildWrappedArrayGrammar` admits it, or returns
+  /// null.
+  ///
+  /// [payload] must end with `}}]` and the model never wrote the closing
+  /// quote. The string holds no literal LFM2 end marker and does not end with
+  /// a raw `"`, or a raw `"` and `}`, which the grammar reads as part of an
+  /// inner-quote run.
+  static List<Object?>? decodeJsonCallListWithUnclosedLastString(
+    String payload,
+  ) {
+    const closers = '}}]';
+    if (!payload.startsWith('[') || !payload.endsWith(closers)) return null;
+    final head = payload.substring(0, payload.length - closers.length);
+    final repaired = '$head"$closers';
+    final out = StringBuffer();
+    final innerQuotes = <int>[];
+    int? lastStringStart;
+    _scanInnerQuoteJson(
+      repaired,
+      0,
+      out,
+      innerQuotes: innerQuotes,
+      onStringValueStart: (start) => lastStringStart = start,
+    );
+    final decoded = decodeJsonValue(out.toString());
+    if (decoded is! List || decoded.isEmpty) return null;
+    final call = decoded.last;
+    if (call is! Map || call['arguments'] is! Map) return null;
+    final arguments = call['arguments'] as Map;
+    if (arguments.isEmpty) return null;
+    final last = arguments.values.last;
+    final start = lastStringStart;
+    if (last is! String ||
+        start == null ||
+        head.indexOf(JsonSchemaConverter.lfm2EndMarker, start) != -1) {
+      return null;
+    }
+    // A raw quote needs a character after it that the string can go on with.
+    final lastInnerQuote = innerQuotes.isEmpty ? -1 : innerQuotes.last;
+    if (lastInnerQuote == head.length - 1 ||
+        lastInnerQuote == head.length - 2 && head.endsWith('}')) {
+      return null;
+    }
+    return decoded;
+  }
+
   /// The end offset of the JSON object or array at [start], read as
   /// [decodeJsonValueWithInnerQuotes] reads it, or null when it is unclosed.
   static int? innerQuoteJsonContainerEnd(String text, int start) =>
@@ -243,7 +292,16 @@ class ToolCallParsingUtils {
   /// With [out], copies [text] from [start] with inner quotes escaped and
   /// returns null; without it, returns the offset after the container that
   /// opens at [start], or null when that container is unclosed.
-  static int? _scanInnerQuoteJson(String text, int start, StringBuffer? out) {
+  ///
+  /// [innerQuotes] collects the offset of every quote read as text.
+  /// [onStringValueStart] receives each value's opening quote offset.
+  static int? _scanInnerQuoteJson(
+    String text,
+    int start,
+    StringBuffer? out, {
+    List<int>? innerQuotes,
+    void Function(int)? onStringValueStart,
+  }) {
     final objects = <bool>[];
     var key = false;
     for (var i = start; i < text.length; i++) {
@@ -268,12 +326,14 @@ class ToolCallParsingUtils {
         }
         continue;
       }
+      if (!key) onStringValueStart?.call(i);
       for (i++; i < text.length; i++) {
         final inner = text[i];
         if (inner == r'\') {
           out?.write(inner);
           if (++i < text.length) out?.write(text[i]);
         } else if (inner == '"' && !key && _isInnerQuote(text, i)) {
+          innerQuotes?.add(i);
           out?.write(r'\"');
         } else {
           out?.write(inner);
@@ -415,7 +475,7 @@ class ToolCallParsingUtils {
     int? end;
     final first = input.codeUnitAt(offset);
     if (first == 0x7B || first == 0x5B) {
-      end = _findStructuredJsonEnd(input, offset);
+      end = findStructuredJsonEnd(input, offset);
     } else if (first == 0x22) {
       end = _findJsonStringEnd(input, offset);
     } else {
@@ -514,7 +574,9 @@ class ToolCallParsingUtils {
     return (found: false, value: null);
   }
 
-  static int? _findStructuredJsonEnd(String input, int start) {
+  /// The end offset of a balanced object or array that starts at [start].
+  /// The caller supplies an opening brace or bracket; syntax is not validated.
+  static int? findStructuredJsonEnd(String input, int start) {
     var depth = 0;
     var inString = false;
     var escaped = false;

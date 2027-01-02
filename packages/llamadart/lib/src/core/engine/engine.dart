@@ -945,7 +945,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         _redactedErrorDetails(e, path),
         stackTrace,
       );
-      if (e is LlamaUnsupportedException || e is LlamaModelFormatException) {
+      if (e is LlamaUnsupportedException ||
+          e is LlamaModelFormatException ||
+          e is LlamaGpuMemoryFitException) {
         rethrow;
       }
       if (e is UnsupportedError) {
@@ -3296,6 +3298,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   /// Retrieves all available metadata from the loaded model.
   ///
+  /// On native llama.cpp, `tokenizer.ggml.bos_token` and
+  /// `tokenizer.ggml.eos_token` hold the vocabulary's BOS and EOS token text as
+  /// llama.cpp resolves it for a chat template (including its default ids for
+  /// a vocabulary that sets none), empty when the id is negative or has no
+  /// piece text.
+  ///
   /// On native LiteRT-LM, `tokenizer.chat_template` is the template the
   /// runtime renders for text-only chats: the bundle's embedded template, or
   /// the built-in or [ModelParams.chatTemplate] template for Qwen3 text
@@ -3976,6 +3984,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return null;
   }
 
+  /// Returns what [ModelParams.gpuMemoryFit] did to the active model load, or
+  /// null when the load asked for no fit or the backend cannot fit one.
+  ///
+  /// Throws [LlamaStateException] after [dispose].
+  Future<GpuMemoryFitReport?> getGpuMemoryFitReport() async {
+    _throwIfDisposed();
+    final candidate = backend;
+    if (candidate is BackendGpuMemoryFitReporting) {
+      return (candidate as BackendGpuMemoryFitReporting)
+          .getGpuMemoryFitReport();
+    }
+    return null;
+  }
+
   /// Returns model file type or quantization metadata when available.
   ///
   /// llama.cpp/GGUF backends expose this via the native `llama_model_ftype` and
@@ -4541,6 +4563,61 @@ extension LlamaEngineBackendHooks on LlamaEngine {
     if (candidate is BackendTextToSpeech) {
       (candidate as BackendTextToSpeech).cancelTextToSpeech();
     }
+  }
+
+  /// Probes whether the loaded model and projector support native live
+  /// speech-to-text streaming.
+  ///
+  /// This is the low-level integration hook used by `SpeechToTextEngine`.
+  /// Applications should prefer `SpeechToTextEngine.capabilities`.
+  Future<String?> get backendStreamingSpeechToTextUnsupportedReason async {
+    if (isDisposed) {
+      return LlamaEngine._disposedMessage;
+    }
+    if (!_isReady || _contextHandle == null || _mmContextHandle == null) {
+      return 'Load a model and its audio-capable multimodal projector first.';
+    }
+    final candidate = backend;
+    if (candidate is! BackendStreamingSpeechToText) {
+      return 'The active backend does not expose native live speech '
+          'recognition (requires BackendStreamingSpeechToText and llama.cpp '
+          'ASR stream API v1).';
+    }
+    return (candidate as BackendStreamingSpeechToText)
+        .streamingSpeechToTextUnsupportedReason(
+          _contextHandle!,
+          _mmContextHandle!,
+        );
+  }
+
+  /// Starts a backend-native live speech-to-text session for
+  /// `SpeechToTextEngine`.
+  ///
+  /// Applications should prefer `SpeechToTextEngine.startStream`.
+  Future<BackendStreamingSpeechToTextSession>
+  startStreamingSpeechToTextBackend() {
+    _ensureReady();
+    final mmContextHandle = _mmContextHandle;
+    if (mmContextHandle == null) {
+      throw LlamaStateException(
+        'Load an audio-capable multimodal projector first.',
+      );
+    }
+    final candidate = backend;
+    if (candidate is! BackendStreamingSpeechToText) {
+      throw LlamaUnsupportedException(
+        'The active backend does not expose native live speech recognition '
+        '(requires BackendStreamingSpeechToText and llama.cpp ASR stream '
+        'API v1).',
+      );
+    }
+    final streamingBackend = candidate as BackendStreamingSpeechToText;
+    return _contextCall(
+      () => streamingBackend.startStreamingSpeechToText(
+        _contextHandle!,
+        mmContextHandle,
+      ),
+    );
   }
 
   /// Returns decision-model support for the loaded model.

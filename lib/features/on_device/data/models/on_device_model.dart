@@ -1,6 +1,4 @@
-import 'package:flutter_gemma/flutter_gemma.dart';
-
-import '../../../../core/models/enums.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
 enum OnDeviceModelRuntime { gemma, llamaCpp, mlx }
 
@@ -23,17 +21,23 @@ class OnDeviceModel {
   final bool supportsThinking;
   final bool? reasoningEnabled;
   final bool supportsVision;
+  final String? modality;
+  final String? quantization;
+  final String? repoId;
+  final bool updateAvailable;
   final String languagesLabel;
   final String? backendNote;
   final bool isCpuOnly;
   final OnDeviceModelRuntime runtime;
   final OnDeviceModelFormat format;
   final String? localPath;
+  final String? installFileName;
   final String? projectorPath;
   final DateTime? importedAt;
   final bool isImported;
   final OnDeviceImportedSource? importedSource;
   final bool requiresHuggingFaceToken;
+  final int? maxContextLength;
 
   const OnDeviceModel({
     required this.id,
@@ -50,18 +54,71 @@ class OnDeviceModel {
     this.supportsThinking = false,
     this.reasoningEnabled,
     this.supportsVision = false,
+    this.modality,
+    this.quantization,
+    this.repoId,
+    this.updateAvailable = false,
     required this.languagesLabel,
     this.backendNote,
     this.isCpuOnly = false,
     this.runtime = OnDeviceModelRuntime.gemma,
     this.format = OnDeviceModelFormat.litertlm,
     this.localPath,
+    this.installFileName,
     this.projectorPath,
     this.importedAt,
     this.isImported = false,
     this.importedSource,
     this.requiresHuggingFaceToken = false,
+    this.maxContextLength,
   });
+
+  static final RegExp _litertKvCacheRegex = RegExp(
+    r'(?:^|[_\-.])ekv(\d+)(?:$|[_\-.])',
+    caseSensitive: false,
+  );
+
+  /// Extracts a positive KV-cache context limit encoded as `ekv<N>` in a
+  /// LiteRT filename or URL, or returns `null` if absent or non-positive.
+  static int? parseLitertKvCacheLimit(String value) {
+    final match = _litertKvCacheRegex.firstMatch(value);
+    if (match == null) return null;
+    final parsed = int.tryParse(match.group(1)!);
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
+
+  /// Maximum context length supported by this model, if known.
+  ///
+  /// For LiteRT-LM bundles whose filename or URL encodes a compiled KV-cache
+  /// ceiling (`ekv<N>`), that hard limit takes precedence over any larger
+  /// architectural `maxContextLength` reported by model metadata.
+  int? get effectiveMaxContextLength {
+    final declared = maxContextLength != null && maxContextLength! > 0
+        ? maxContextLength
+        : null;
+    final kvLimit =
+        (format == OnDeviceModelFormat.litertlm ||
+            runtime == OnDeviceModelRuntime.gemma)
+        ? (parseLitertKvCacheLimit(fileName) ??
+              parseLitertKvCacheLimit(huggingFaceUrl))
+        : null;
+    if (declared != null && kvLimit != null) {
+      return declared < kvLimit ? declared : kvLimit;
+    }
+    return kvLimit ?? declared;
+  }
+
+  /// Clamps [requested] to [effectiveMaxContextLength] when a positive cap
+  /// is known.
+  int clampContextLength(int requested) {
+    if (requested <= 0) return requested;
+    final cap = effectiveMaxContextLength;
+    if (cap != null && requested > cap) {
+      return cap;
+    }
+    return requested;
+  }
 
   String get fileSizeFormatted {
     if (isBuiltIn || fileSizeBytes == 0) {
@@ -78,6 +135,9 @@ class OnDeviceModel {
   String get fileName {
     if (isBuiltIn) {
       return id;
+    }
+    if (installFileName != null && installFileName!.isNotEmpty) {
+      return installFileName!;
     }
     if (localPath != null && localPath!.isNotEmpty) {
       return localPath!.split('/').last;
@@ -129,6 +189,38 @@ class OnDeviceModel {
       default:
         return ModelType.general;
     }
+  }
+
+  /// Prefer something already available. Only suggest new downloads from
+  /// the platform's curated chat models, never a gated or specialist model.
+  static OnDeviceModel? starter(
+    List<OnDeviceModel> models,
+    Set<String> installed,
+    int? totalMemoryMb,
+  ) {
+    final candidates = models.where(
+      (m) =>
+          totalMemoryMb == null ||
+          totalMemoryMb <= 0 ||
+          m.minRamMb <= totalMemoryMb,
+    );
+    final ready = candidates.where((m) => installed.contains(m.id));
+    if (ready.isNotEmpty) return ready.first;
+    final downloads = candidates.where(
+      (m) =>
+          !m.isBuiltIn &&
+          !m.isImported &&
+          !m.requiresHuggingFaceToken &&
+          m.fileSizeBytes > 0 &&
+          m.huggingFaceUrl.isNotEmpty,
+    );
+    return downloads.where((m) => m.isRecommended).firstOrNull ??
+        downloads
+            .where(
+              (m) =>
+                  m.id == 'gemma3-270m-it' || m.id == 'smollm2-135m-instruct',
+            )
+            .firstOrNull;
   }
 
   static const List<OnDeviceModel> curatedModels = [
@@ -481,42 +573,6 @@ class DownloadedModel {
       modelId: map['modelId'] as String,
       filePath: map['filePath'] as String,
       downloadedAt: DateTime.parse(map['downloadedAt'] as String),
-    );
-  }
-}
-
-class OnDeviceModelStateInfo {
-  final String modelId;
-  final OnDeviceModelState state;
-  final double downloadProgress;
-  final String? error;
-  final PreferredBackend backend;
-  final OnDeviceEngineStatus engineStatus;
-
-  const OnDeviceModelStateInfo({
-    required this.modelId,
-    this.state = OnDeviceModelState.notDownloaded,
-    this.downloadProgress = 0.0,
-    this.error,
-    this.backend = PreferredBackend.cpu,
-    this.engineStatus = OnDeviceEngineStatus.notLoaded,
-  });
-
-  OnDeviceModelStateInfo copyWith({
-    String? modelId,
-    OnDeviceModelState? state,
-    double? downloadProgress,
-    String? error,
-    PreferredBackend? backend,
-    OnDeviceEngineStatus? engineStatus,
-  }) {
-    return OnDeviceModelStateInfo(
-      modelId: modelId ?? this.modelId,
-      state: state ?? this.state,
-      downloadProgress: downloadProgress ?? this.downloadProgress,
-      error: error ?? this.error,
-      backend: backend ?? this.backend,
-      engineStatus: engineStatus ?? this.engineStatus,
     );
   }
 }

@@ -31,6 +31,8 @@ class GenerationSession {
     required this.chatService,
     required this.persisted,
     this.imageCancelToken,
+    this.countsAsPrompt = false,
+    this.turnInstruction,
   });
 
   static const _checkpointChunkThreshold = 20;
@@ -48,6 +50,29 @@ class GenerationSession {
   final CancelToken? imageCancelToken;
   bool get isImageGeneration => imageCancelToken != null;
 
+  /// Whether this reply is a user prompt that should increment the per-chat
+  /// prompts-processed counter once it completes successfully.
+  final bool countsAsPrompt;
+
+  /// One-reply instruction from the composer. Kept for the whole turn so
+  /// tool follow-up requests carry it too.
+  final String? turnInstruction;
+
+  /// Web search results gathered for this turn, when the user asked for a
+  /// search on this message. Kept for tool follow-ups like
+  /// [turnInstruction].
+  String? webContext;
+
+  /// Document library passages for this turn, when "Use my library" is on.
+  /// Kept for tool follow-ups like [webContext].
+  String? libraryContext;
+
+  /// Rounds of tool calls already run for this reply. Each tool follow-up
+  /// starts a new session with one more than the session it follows. A
+  /// request offers tools only while this is under
+  /// `AppSettings.maxToolRounds`.
+  int toolRounds = 0;
+
   bool get isOnDevice => server.isOnDevice;
 
   StreamSubscription<ChatResponse>? subscription;
@@ -60,23 +85,32 @@ class GenerationSession {
   /// Set once the reply is cancelled or replaced; late events are ignored.
   bool cancelled = false;
 
+  /// Set once the prompt has been counted, so it is never counted twice.
+  bool promptCounted = false;
+
   int chunkCount = 0;
   DateTime? lastCheckpointTime;
   int lastSavedContentLength = 0;
   int lastSavedReasoningLength = 0;
 
   ChatStats? stats;
+  String? stopReason;
   DateTime? startTime;
   DateTime? firstTokenTime;
 
   void resetStreamMetrics() {
     stats = null;
+    stopReason = null;
     startTime = DateTime.now();
     firstTokenTime = null;
   }
 
-  void noteFirstToken() {
-    firstTokenTime ??= DateTime.now();
+  /// Records the first token of the reply. Returns true only on the first
+  /// call, so callers can run one-time transitions without re-checking.
+  bool noteFirstToken() {
+    if (firstTokenTime != null) return false;
+    firstTokenTime = DateTime.now();
+    return true;
   }
 
   bool shouldCheckpointSave(Message message) {

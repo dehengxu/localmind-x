@@ -7,20 +7,20 @@ Add this package to a Flutter iOS/macOS app when the app should link the
 prebuilt llama.cpp Apple XCFramework through SwiftPM instead of relying on the
 core package's native-assets fallback.
 
-Use the companion that shares the core's `MAJOR.MINOR`: companion `0.19.x` pairs
-with core `0.19.x`. Upgrade both together. Earlier pairings are in the
+Use the companion that shares the core's `MAJOR.MINOR`: companion `0.20.x` pairs
+with core `0.20.x`. Upgrade both together. Earlier pairings are in the
 [changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
-  llamadart: ^0.19.7
-  llamadart_llama_cpp_flutter: ^0.19.7
+  llamadart: ^0.20.8
+  llamadart_llama_cpp_flutter: ^0.20.8
 ```
 
 This package has no runtime Dart API of its own. Import `package:llamadart`
 normally from the core package and use `LlamaBackend()` / `LlamaEngine` there.
 
-The Apple SwiftPM manifest pins `leehack/llamadart-native@v0.9.0`.
+The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.0.0-4`.
 
 Apps bound for the App Store should use this package: the Apple privacy
 manifest for the llama.cpp runtime ships inside this XCFramework, never in the

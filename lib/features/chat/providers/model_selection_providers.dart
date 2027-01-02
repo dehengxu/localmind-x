@@ -97,6 +97,16 @@ final activeChatTargetProvider = Provider<ActiveChatTarget>((ref) {
     );
   }
 
+  // An image-only server has no "default" chat model to fall back on.
+  if (server.isImageOnly) {
+    return ActiveChatTarget(
+      server: server,
+      selectedModel: null,
+      effectiveModelId: null,
+      modelLabel: 'No model',
+    );
+  }
+
   return ActiveChatTarget(
     server: server,
     selectedModel: null,
@@ -209,6 +219,7 @@ final autoSelectFirstLoadedModelProvider = FutureProvider<void>((ref) async {
       !activeServer.isOnDevice &&
       (activeServer.type == ServerType.openRouter ||
           activeServer.type == ServerType.requesty ||
+          activeServer.type == ServerType.standardCompute ||
           activeServer.type == ServerType.openAICompatible)) {
     return;
   }
@@ -217,7 +228,9 @@ final autoSelectFirstLoadedModelProvider = FutureProvider<void>((ref) async {
     final Set<String> loadedModels;
     if (activeServer.isOnDevice) {
       final engine = ref.watch(onDeviceEngineProvider);
-      loadedModels = engine.loadedModelId != null
+      loadedModels =
+          engine.status == OnDeviceEngineStatus.loaded &&
+              engine.loadedModelId != null
           ? {engine.loadedModelId!}
           : {};
     } else {
@@ -273,6 +286,7 @@ final autoSelectFirstLoadedModelProvider = FutureProvider<void>((ref) async {
     if (!activeServer.isOnDevice &&
         (activeServer.type == ServerType.openRouter ||
             activeServer.type == ServerType.requesty ||
+            activeServer.type == ServerType.standardCompute ||
             activeServer.type == ServerType.openAICompatible)) {
       return;
     }
@@ -292,14 +306,9 @@ final autoSelectFirstLoadedModelProvider = FutureProvider<void>((ref) async {
             return;
           }
         }
-        final firstAvailableModel = typedModels
-            .where((m) => downloadedAsync.contains(m.id))
-            .firstOrNull;
-        if (firstAvailableModel != null && ref.mounted) {
-          ref
-              .read(selectedModelProvider.notifier)
-              .setModel(firstAvailableModel);
-        }
+        // Without a default, leave the choice to the user: picking the
+        // first downloaded model made Gemini Nano look like a hardcoded
+        // default even with "Default Model" set to none (#165).
       }
       return;
     }
@@ -326,7 +335,7 @@ Future<void> _loadDefaultModel(
   if (!ref.mounted) return;
   final apiService = ref.read(serverApiServiceProvider);
   final settings = ref.read(settingsProvider);
-  final contextLength = ref.read(chatParamsProvider).contextLength;
+  final contextLength = ref.read(chatParamsProvider).requestedContextLength;
 
   ref.read(modelLoadingProvider.notifier).setLoading(model.id);
   try {
@@ -353,16 +362,23 @@ Future<void> _loadDefaultModel(
 }
 
 /// The actual context length the active model was loaded with, fetched
-/// live from the server (currently only LM Studio reports this — see
-/// [ServerApiService.fetchLoadedContextLength]). Re-fetches whenever the
-/// active server or selected model changes.
+/// live from the server (LM Studio and OpenAI-compatible servers report
+/// this — see [ServerApiService.fetchLoadedContextLength]). Re-fetches
+/// whenever the active server or selected model changes.
 final activeModelContextLengthProvider = FutureProvider<int?>((ref) async {
   final server = ref.watch(activeServerProvider);
   final model = ref.watch(selectedModelProvider);
   if (server == null || model == null) return null;
 
   final apiService = ref.read(serverApiServiceProvider);
-  return apiService.fetchLoadedContextLength(server, model.id);
+  final loaded = await apiService.fetchLoadedContextLength(server, model.id);
+  if (loaded != null) return loaded;
+  // An OpenAI-compatible server that does not report the loaded context may
+  // still list the model's context length (#179).
+  return server.type == ServerType.openAICompatible &&
+          model.serverId == server.id
+      ? model.contextLength
+      : null;
 });
 
 final isStreamingProvider = NotifierProvider<IsStreamingNotifier, bool>(() {

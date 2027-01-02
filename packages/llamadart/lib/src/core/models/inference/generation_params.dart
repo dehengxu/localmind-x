@@ -839,8 +839,19 @@ class SpeculativeDecodingConfig {
 /// llama.cpp accepts values from zero through 2,147,483,647.
 ///
 /// [LlamaEngine.create] resolves omitted [startTag] and [endTag] from the
-/// rendered chat template. Callers using raw generation should supply both
-/// tags explicitly because models do not share a universal reasoning syntax.
+/// rendered chat template. For a thinking-capable Qwen3-Coder XML prompt,
+/// an omitted end allows a generated `<tool_call>` to end the budget.
+/// Exhaustion still forces a line break and
+/// `</think>`. An explicit end, including `</think>`, selects a single
+/// delimiter. Multiple ends require llamadart-native `v1.0.0-4` or bridge
+/// assets `v0.1.87+` with a core reporting `thinkingBudgetMultiEnd`.
+///
+/// For raw generation, supply both tags explicitly or use
+/// `ChatTemplateEngine.resolveThinkingBudget` to select format defaults.
+/// A paused lazy grammar receives the generated XML opener once when it has
+/// a word, pattern, or full-pattern trigger with the exact value `<tool_call>`.
+/// With `ToolChoice.required`, `LlamaEngine.create` selects the eager XML
+/// tool grammar and `root` that can receive the opener.
 class ThinkingBudget {
   /// Creates a thinking-token budget.
   const ThinkingBudget({
@@ -951,13 +962,21 @@ class GenerationParams {
   /// Optional llama.cpp-style limit for tokens generated inside a reasoning
   /// block.
   ///
-  /// The native llama.cpp backend pauses grammar constraints while budgeted
-  /// reasoning is active, then resumes tool-call or structured-output grammar
-  /// after reasoning has ended. Native LiteRT-LM applies it to chat
-  /// generation on bundles with a thinking channel, which it closes with the
-  /// bundle's own end marker; it rejects a zero budget and
-  /// [ThinkingBudget.forcedMessage]. Other backends reject this setting rather
-  /// than silently ignoring it.
+  /// The native llama.cpp backend keeps an eager grammar applied while budgeted
+  /// reasoning is active only when its root takes the forced-open thought
+  /// (`think-body` or `seed-thought`), including Granite's required-call
+  /// grammar with a forced-open thought. Every lazy grammar, whatever its root,
+  /// and every other grammar, including the required tool-call grammars of
+  /// Qwen3-Coder XML, Ling 3, DeepSeek R1/V3.2/V4, Laguna, Kimi K3 and
+  /// MiniMax M3, waits and restarts after the thought. Native LiteRT-LM applies
+  /// it to chat generation on
+  /// bundles with a thinking channel, which it closes with the bundle's own
+  /// end marker; it rejects a zero budget and [ThinkingBudget.forcedMessage].
+  /// WebGPU bridges that report `thinkingBudget` support it and treat grammars
+  /// the same way as native llama.cpp; keeping a grammar applied through the
+  /// thought needs assets that report `thinkingBudgetPauseGrammar` (v0.1.84+),
+  /// and older assets reject that combination.
+  /// Other backends reject this setting rather than silently ignoring it.
   final ThinkingBudget? thinkingBudget;
 
   /// Lazy grammar activation triggers.

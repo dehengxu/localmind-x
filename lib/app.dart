@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'l10n/app_localizations.dart';
 
+import 'bootstrap/first_chat_setup.dart';
 import 'core/models/enums.dart';
 import 'core/providers/app_providers.dart';
 import 'core/routes/app_routes.dart';
@@ -12,12 +13,16 @@ import 'core/routes/shell_back_scope.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/locale_utils.dart';
 import 'core/widgets/android_assistant_invocation_host.dart';
+import 'core/widgets/app_update_host.dart';
+import 'core/widgets/non_fatal_error_host.dart';
+import 'core/widgets/system_bars_style.dart';
 import 'features/chat/providers/chat_providers.dart';
 import 'features/conversations/providers/conversation_providers.dart' as conv;
 import 'features/chat/views/chat_screen.dart';
 import 'features/conversations/views/chat_history_screen.dart';
 import 'features/mcp/views/mcp_tools_screen.dart';
 import 'features/on_device/views/model_manager_screen.dart';
+import 'features/on_device/views/add_model_screen.dart';
 import 'features/os_widget/views/os_widget_invocation_host.dart';
 import 'features/onboarding/screens/onboarding_language_screen.dart';
 import 'features/onboarding/screens/onboarding_model_download_screen.dart';
@@ -32,10 +37,12 @@ import 'features/servers/views/add_server_screen.dart';
 import 'features/servers/views/server_list_screen.dart';
 import 'features/tts/views/tts_model_manager_screen.dart';
 import 'features/saved_messages/views/saved_messages_screen.dart';
+import 'features/library/views/library_screen.dart';
 import 'features/settings/views/settings_screen.dart';
 import 'features/settings/views/open_source_licenses_screen.dart';
 import 'features/settings/views/privacy_policy_screen.dart';
 import 'features/cloud_sync/views/cloud_sync_screen.dart';
+import 'features/memory/views/memory_screen.dart';
 import 'features/local_api/views/local_api_screen.dart';
 import 'features/lm_studio_catalog/views/lm_studio_model_browser_screen.dart';
 import 'features/sidebar/sidebar_drawer.dart';
@@ -68,12 +75,12 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(
-        path: AppRoutes.onboarding,
+        path: AppRoutes.onboardingLanguage,
         pageBuilder: (context, state) =>
             const MaterialPage(child: OnboardingLanguageScreen()),
       ),
       GoRoute(
-        path: AppRoutes.onboardingServerType,
+        path: AppRoutes.onboarding,
         pageBuilder: (context, state) =>
             const MaterialPage(child: OnboardingServerTypeScreen()),
       ),
@@ -88,11 +95,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
-        path: AppRoutes.onboardingModelDownload,
-        pageBuilder: (context, state) =>
-            const MaterialPage(child: OnboardingModelDownloadScreen()),
-      ),
+      for (final path in [
+        AppRoutes.onboardingModelDownload,
+        AppRoutes.setupModel,
+      ])
+        GoRoute(
+          path: path,
+          pageBuilder: (context, state) => MaterialPage(
+            child: OnboardingModelDownloadScreen(
+              returning: path == AppRoutes.setupModel,
+              onReady: (id) => ref.read(firstChatSetupProvider).activate(id),
+            ),
+          ),
+        ),
       GoRoute(
         path: AppRoutes.onboardingTheme,
         pageBuilder: (context, state) =>
@@ -106,9 +121,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
         builder: (context, state, child) {
-          return OsWidgetInvocationHost(
-            child: AndroidAssistantInvocationHost(
-              child: AppShell(child: child),
+          return AppUpdateHost(
+            child: OsWidgetInvocationHost(
+              child: AndroidAssistantInvocationHost(
+                child: AppShell(child: child),
+              ),
             ),
           );
         },
@@ -129,9 +146,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.addServer,
             pageBuilder: (context, state) {
               final server = state.extra as Server?;
+              final activateOnSave =
+                  state.uri.queryParameters['activate'] == 'true';
               return MaterialPage(
                 child: ShellBackScope(
-                  child: AddServerScreen(editServer: server),
+                  child: AddServerScreen(
+                    editServer: server,
+                    activateOnSave: activateOnSave,
+                  ),
                 ),
               );
             },
@@ -173,6 +195,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.memory,
+            pageBuilder: (context, state) => const MaterialPage(
+              child: ShellBackScope(child: MemoryScreen()),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.openSourceLicenses,
             pageBuilder: (context, state) => const MaterialPage(
               child: ShellBackScope(child: OpenSourceLicensesScreen()),
@@ -197,6 +225,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.addOnDeviceModel,
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: ShellBackScope(child: AddOnDeviceModelScreen()),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.onDeviceModels,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: ShellBackScope(child: OnDeviceModelManagerScreen()),
@@ -212,6 +246,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.savedMessages,
             pageBuilder: (context, state) => const NoTransitionPage(
               child: ShellBackScope(child: SavedMessagesScreen()),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.library,
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: ShellBackScope(child: LibraryScreen()),
             ),
           ),
           GoRoute(
@@ -284,6 +324,7 @@ class App extends ConsumerWidget {
       appBuilder: (context) {
         return MaterialApp.router(
           title: 'LocalMind',
+          scaffoldMessengerKey: rootScaffoldMessengerKey,
           debugShowCheckedModeBanner: false,
           theme: theme,
           darkTheme: darkTheme,
@@ -307,7 +348,9 @@ class App extends ConsumerWidget {
             return const Locale('en');
           },
           builder: (context, child) {
-            return ShadAppBuilder(child: child!);
+            return SystemBarsStyle(
+              child: NonFatalErrorHost(child: ShadAppBuilder(child: child!)),
+            );
           },
         );
       },

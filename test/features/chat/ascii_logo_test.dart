@@ -96,6 +96,9 @@ void main() {
         ServerType.openRouter: NewChatReach.cloud,
         ServerType.onDevice: NewChatReach.onDevice,
         ServerType.requesty: NewChatReach.cloud,
+        ServerType.standardCompute: NewChatReach.cloud,
+        ServerType.stableDiffusion: NewChatReach.endpoint,
+        ServerType.localDream: NewChatReach.endpoint,
       });
       expect(NewChatPresence.forServerType(null).reach, NewChatReach.none);
     });

@@ -19,6 +19,7 @@ import '../../chat/data/tools/tool_definition.dart';
 import '../../chat/data/chat_service.dart';
 import '../../chat/utils/attachment_helpers.dart';
 import 'models/on_device_model.dart';
+import 'on_device_gemma_service.dart' show onDeviceGenerationDrainTimeout;
 
 class OnDeviceMlxService {
   OnDeviceMlxService(
@@ -357,11 +358,7 @@ class OnDeviceMlxService {
 
     Log.info('Loading MLX model ${model.id} from ${dir.path}');
     final manager = _llmManagerFactory();
-    await manager.loadAndStartServer(
-      modelPath: dir.path,
-      modelId: _extractRepoId(model.huggingFaceUrl),
-      thinkingEnabled: model.supportsThinking,
-    );
+    await manager.loadModel(modelPath: dir.path);
 
     _llmManager = manager;
     _currentModelId = model.id;
@@ -387,27 +384,124 @@ class OnDeviceMlxService {
     required String modelId,
     required List<Message> messages,
     required ChatParameters params,
-  }) async* {
-    final lease = coordinator?.tryAcquire();
-    if (coordinator != null && lease == null) {
-      yield const ChatResponse(
-        type: ChatResponseType.error,
-        content: 'The on-device model is busy.',
+  }) {
+    final controller = StreamController<ChatResponse>();
+    final cancelSignal = Completer<void>();
+    var cancelled = false;
+    StreamSubscription<ChatResponse>? activeSubscription;
+
+    void cancelRun() {
+      if (cancelled) return;
+      cancelled = true;
+      if (!cancelSignal.isCompleted) cancelSignal.complete();
+      final sub = activeSubscription;
+      activeSubscription = null;
+      if (sub != null) unawaited(sub.cancel());
+    }
+
+    controller.onCancel = cancelRun;
+
+    final userMessages = messages
+        .where((m) => m.role == MessageRole.user)
+        .toList(growable: false);
+    final isAuxiliary =
+        userMessages.isNotEmpty &&
+        auxiliaryOnDeviceMessageIds.contains(userMessages.last.id);
+
+    InferenceLease? initialLease;
+    if (isAuxiliary) {
+      initialLease = coordinator?.tryAcquire(
+        preemptible: true,
+        onPreempt: cancelRun,
       );
-      yield const ChatResponse(type: ChatResponseType.done);
-      return;
+      if (coordinator != null && initialLease == null) {
+        scheduleMicrotask(() async {
+          if (!controller.isClosed) {
+            controller.add(
+              const ChatResponse(
+                type: ChatResponseType.error,
+                content: 'The on-device model is busy.',
+              ),
+            );
+            controller.add(const ChatResponse(type: ChatResponseType.done));
+            await controller.close();
+          }
+        });
+        return controller.stream;
+      }
     }
-    try {
-      yield* _sendMessage(modelId: modelId, messages: messages, params: params);
-    } finally {
-      lease?.release();
-    }
+
+    unawaited(() async {
+      var lease = initialLease;
+      if (!isAuxiliary && coordinator != null && lease == null) {
+        lease = await coordinator!.acquireOrWait(
+          timeout: onDeviceGenerationDrainTimeout + const Duration(seconds: 1),
+          preemptAuxiliary: true,
+          isCancelled: () => cancelled,
+          cancelSignal: cancelSignal.future,
+        );
+        if (cancelled) {
+          lease?.release();
+          if (!controller.isClosed) await controller.close();
+          return;
+        }
+        if (lease == null) {
+          if (!controller.isClosed) {
+            controller.add(
+              const ChatResponse(
+                type: ChatResponseType.error,
+                content: 'The on-device model is busy.',
+              ),
+            );
+            controller.add(const ChatResponse(type: ChatResponseType.done));
+            await controller.close();
+          }
+          return;
+        }
+      }
+      final done = Completer<void>();
+      try {
+        activeSubscription =
+            _sendMessage(
+              modelId: modelId,
+              messages: messages,
+              params: params,
+              isAuxiliary: isAuxiliary,
+            ).listen(
+              (response) {
+                if (!cancelled && !controller.isClosed) {
+                  controller.add(response);
+                }
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                if (!cancelled && !controller.isClosed) {
+                  controller.addError(error, stackTrace);
+                }
+                if (!done.isCompleted) done.complete();
+              },
+              onDone: () {
+                if (!done.isCompleted) done.complete();
+              },
+              cancelOnError: true,
+            );
+        await Future.any([done.future, cancelSignal.future]);
+        final sub = activeSubscription;
+        activeSubscription = null;
+        if (sub != null) await sub.cancel();
+      } finally {
+        activeSubscription = null;
+        lease?.release();
+        if (!controller.isClosed) await controller.close();
+      }
+    }());
+    return controller.stream;
   }
 
   Stream<ChatResponse> _sendMessage({
     required String modelId,
     required List<Message> messages,
     required ChatParameters params,
+    bool isAuxiliary = false,
   }) async* {
     final manager = _llmManager;
     if (manager == null || !manager.isModelLoaded) {
@@ -476,8 +570,10 @@ class OnDeviceMlxService {
       final stream = manager.generateStream(
         messages: formattedMessages,
         temperature: params.temperature,
-        maxTokens: params.maxTokens,
-        thinking: _currentModelSupportsThinking,
+        maxTokens: (isAuxiliary || params.sendMaxTokens)
+            ? params.maxTokens
+            : null,
+        thinking: isAuxiliary ? false : _currentModelSupportsThinking,
       );
 
       await for (final delta in stream) {
@@ -517,7 +613,11 @@ class OnDeviceMlxService {
       token.cancel('Service disposed');
     }
     _activeDownloads.clear();
-    unawaited(unloadModel());
+    unawaited(
+      unloadModel().catchError((Object error) {
+        Log.warning('MLX disposal did not complete: $error');
+      }),
+    );
   }
 
   void _ensureNativeInferenceAvailable() {

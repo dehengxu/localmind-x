@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
+import 'screen_awake.dart';
 import '../logger/app_logger.dart';
 
 class ChatBackgroundService {
@@ -23,11 +23,11 @@ class ChatBackgroundService {
   Future<void> start() async {
     if (_holders++ > 0) return;
     try {
+      ScreenAwake.shared.acquire();
       Log.info('Starting background chat service');
       if (_isAndroid) {
         await _channel.invokeMethod('startForeground');
       }
-      await WakelockPlus.enable();
     } catch (e) {
       Log.error('Failed to start background chat service: $e');
     }
@@ -37,11 +37,11 @@ class ChatBackgroundService {
     if (_holders == 0) return;
     if (--_holders > 0) return;
     try {
+      ScreenAwake.shared.release();
       Log.info('Stopping background chat service');
       if (_isAndroid) {
         await _channel.invokeMethod('stopForeground');
       }
-      await WakelockPlus.disable();
     } catch (e) {
       Log.error('Failed to stop background chat service: $e');
     }
@@ -56,6 +56,21 @@ class ChatBackgroundService {
       await _channel.invokeMethod('setNativeWorkActive', active);
     } catch (e) {
       Log.error('Failed to report native work to Android: $e');
+    }
+  }
+
+  /// Moves Dart worker threads that run at background priority back to the
+  /// default priority, and returns how many it moved. Native engines create
+  /// their compute threads from these workers, and those threads inherit the
+  /// creator's priority, so a background worker makes generation slow (#157).
+  Future<int> restoreWorkerThreadPriority() async {
+    if (!_isAndroid) return 0;
+    try {
+      return await _channel.invokeMethod<int>('restoreWorkerThreadPriority') ??
+          0;
+    } catch (e) {
+      Log.error('Failed to restore worker thread priority: $e');
+      return 0;
     }
   }
 

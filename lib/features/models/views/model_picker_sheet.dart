@@ -19,6 +19,7 @@ import 'package:localmind/l10n/app_localizations.dart';
 import '../components/model_list.dart';
 import '../components/model_search_field.dart';
 import '../components/model_sort_control.dart';
+import '../components/model_tile.dart';
 import '../components/no_server_state.dart';
 import '../components/thinking_indicator.dart';
 import '../providers/model_picker_providers.dart';
@@ -270,7 +271,14 @@ class _ModelPickerHeader extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final settings = ref.watch(settingsProvider);
     final activeConv = ref.watch(conv.activeConversationProvider);
-    final contextLength = activeConv?.contextLength ?? settings.contextLength;
+    final selectedModel = ref.watch(selectedModelProvider);
+    // In server-default mode this is the context LM Studio reports for the
+    // loaded model, not the app's 4096 fallback.
+    final contextLength = ref.watch(
+      chatParamsProvider.select((p) => p.contextLength),
+    );
+    final contextLengthExplicit =
+        activeConv?.contextLength != null || settings.contextLengthOverridden;
     final muted = isDark ? AppColors.darkMutedText : AppColors.lightMutedText;
 
     final status = [
@@ -343,7 +351,10 @@ class _ModelPickerHeader extends ConsumerWidget {
               ModelPickerPill(
                 key: const ValueKey('model_picker_context'),
                 icon: HugeIcons.strokeRoundedLayers01,
-                label: '$contextLength ctx',
+                // The exact number, until it is too long to read at a glance.
+                label: contextLength >= 1000000
+                    ? '${ModelTile.compactContext(contextLength)} ctx'
+                    : '$contextLength ctx',
                 tooltip: l10n.context_length,
                 isDark: isDark,
                 onTap: () => _showContextLengthDialog(
@@ -351,6 +362,12 @@ class _ModelPickerHeader extends ConsumerWidget {
                   ref,
                   contextLength,
                   activeConv?.id,
+                  isExplicit: contextLengthExplicit,
+                  hasChatOverride: activeConv?.contextLength != null,
+                  maxContextLength:
+                      selectedModel?.serverType == ServerType.onDevice
+                      ? selectedModel?.contextLength
+                      : null,
                 ),
               ),
               if (showBrowseButton && onBrowseModels != null)
@@ -440,13 +457,19 @@ void _showContextLengthDialog(
   BuildContext context,
   WidgetRef ref,
   int currentLength,
-  String? activeConversationId,
-) {
+  String? activeConversationId, {
+  required bool isExplicit,
+  required bool hasChatOverride,
+  int? maxContextLength,
+}) {
   showDialog(
     context: context,
     builder: (context) => _ContextLengthEditDialog(
       initialValue: currentLength,
       activeConversationId: activeConversationId,
+      isExplicit: isExplicit,
+      hasChatOverride: hasChatOverride,
+      maxContextLength: maxContextLength,
     ),
   );
 }
@@ -455,10 +478,22 @@ class _ContextLengthEditDialog extends ConsumerStatefulWidget {
   const _ContextLengthEditDialog({
     required this.initialValue,
     required this.activeConversationId,
+    required this.isExplicit,
+    required this.hasChatOverride,
+    this.maxContextLength,
   });
 
   final int initialValue;
   final String? activeConversationId;
+
+  /// Whether a context length is currently being sent to the server.
+  final bool isExplicit;
+
+  /// Whether the active chat overrides the global context length.
+  final bool hasChatOverride;
+
+  /// Upper context length bound reported for an on-device model, if any.
+  final int? maxContextLength;
 
   @override
   ConsumerState<_ContextLengthEditDialog> createState() =>
@@ -487,16 +522,36 @@ class __ContextLengthEditDialogState
   void _save(String value) {
     final parsed = int.tryParse(value.trim());
     if (parsed != null && parsed > 0) {
+      final maxCtx = widget.maxContextLength;
+      final clamped = (maxCtx != null && maxCtx > 0 && parsed > maxCtx)
+          ? maxCtx
+          : parsed;
       if (widget.activeConversationId == null) {
-        ref.read(settingsProvider.notifier).setContextLength(parsed);
+        ref.read(settingsProvider.notifier).setContextLength(clamped);
       } else {
         ref
             .read(conv.conversationsProvider.notifier)
             .updateChatParams(
               widget.activeConversationId!,
-              contextLength: parsed,
+              contextLength: clamped,
             );
       }
+    }
+    Navigator.of(context).pop();
+  }
+
+  /// Stops sending a context length: clears the chat override when there is
+  /// one, otherwise the global choice, so LM Studio keeps its loaded context.
+  void _useServerDefault() {
+    if (widget.activeConversationId != null && widget.hasChatOverride) {
+      ref
+          .read(conv.conversationsProvider.notifier)
+          .updateChatParams(
+            widget.activeConversationId!,
+            clearContextLength: true,
+          );
+    } else {
+      ref.read(settingsProvider.notifier).useServerDefaultContextLength();
     }
     Navigator.of(context).pop();
   }
@@ -507,7 +562,14 @@ class __ContextLengthEditDialogState
     final isDark = theme.brightness == Brightness.dark;
     final l10n = AppLocalizations.of(context)!;
 
-    final suggestions = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
+    final maxCtx = widget.maxContextLength;
+    const baseSuggestions = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
+    final suggestions = maxCtx != null && maxCtx > 0
+        ? ([
+            ...baseSuggestions.where((val) => val <= maxCtx),
+            if (!baseSuggestions.contains(maxCtx)) maxCtx,
+          ]..sort())
+        : baseSuggestions;
 
     return Dialog(
       backgroundColor: isDark
@@ -556,7 +618,9 @@ class __ContextLengthEditDialogState
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: suggestions.map((val) {
-                    final label = val >= 1024 ? '${val ~/ 1024}K' : '$val';
+                    final label = val >= 1024 && val % 1024 == 0
+                        ? '${val ~/ 1024}K'
+                        : '$val';
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
@@ -584,10 +648,33 @@ class __ContextLengthEditDialogState
                   }).toList(),
                 ),
               ),
+              if (maxCtx != null && maxCtx > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  l10n.on_device_context_length_limit(maxCtx),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppColors.darkMutedText
+                        : AppColors.lightMutedText,
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (widget.isExplicit)
+                    Flexible(
+                      child: TextButton(
+                        key: const ValueKey('context_length_server_default'),
+                        onPressed: _useServerDefault,
+                        child: Text(
+                          l10n.context_length_use_server_default,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: Text(l10n.cancel),

@@ -3,109 +3,27 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/downloads/download_providers.dart';
-import '../../../core/downloads/download_task.dart';
-import '../data/kitten_tts_downloader.dart';
-import '../data/kitten_tts_model.dart';
-import '../data/kokoro_tts_model.dart';
-import '../data/melo_tts_model.dart';
 import '../data/model_downloader.dart';
-import '../data/piper_tts_downloader.dart';
+import '../data/kitten_tts_model.dart';
+import '../data/kitten_tts_downloader.dart';
 import '../data/piper_tts_model.dart';
-import '../data/tts_bundle.dart';
-import '../data/tts_bundle_download_service.dart';
+import '../data/piper_tts_downloader.dart';
+import '../data/kokoro_tts_model.dart';
+import '../data/kokoro_tts_downloader.dart';
 
 /// Provider for the KittenTTS downloader instance.
 final kittenTtsDownloaderProvider = Provider<KittenTtsDownloader>((ref) {
   return KittenTtsDownloader();
 });
 
-/// Shared-engine service publishing the Chinese TTS bundles (Melo, Kokoro).
-final chineseTtsBundleServiceProvider = Provider<TtsBundleDownloadService>((
-  ref,
-) {
-  return TtsBundleDownloadService(engine: ref.watch(downloadEngineProvider));
-});
-
-/// Installed state of the Melo bundle (invalidated on download completion).
-final meloTtsBundleDownloadedProvider = FutureProvider<bool>((ref) async {
-  return ref
-      .read(chineseTtsBundleServiceProvider)
-      .isDownloaded(MeloTtsModel.instance);
-});
-
-/// Installed state of the Kokoro bundle (invalidated on download completion).
-final kokoroTtsBundleDownloadedProvider = FutureProvider<bool>((ref) async {
-  return ref
-      .read(chineseTtsBundleServiceProvider)
-      .isDownloaded(KokoroTtsModel.instance);
-});
-
-/// Live `ttsBundle` engine tasks keyed by bundle group id
-/// (`tts-<bundleDirName>`), bridged from the shared engine's change stream.
-final chineseTtsBundleProgressProvider =
-    NotifierProvider<ChineseTtsBundleProgressNotifier, Map<String, TtsBundleTaskProgress>>(
-      ChineseTtsBundleProgressNotifier.new,
-    );
-
-class ChineseTtsBundleProgressNotifier
-    extends Notifier<Map<String, TtsBundleTaskProgress>> {
-  StreamSubscription<List<DownloadTask>>? _sub;
-  Set<String> _completedGroups = {};
-
-  @override
-  Map<String, TtsBundleTaskProgress> build() {
-    final engine = ref.watch(downloadEngineProvider);
-    ref.onDispose(() => _sub?.cancel());
-    _sub = engine.changes.listen((tasks) {
-      if (!ref.mounted) return;
-      final next = <String, TtsBundleTaskProgress>{};
-      for (final task in tasks) {
-        if (task.kind != DownloadTaskKind.ttsBundle) continue;
-        next[task.groupId] = TtsBundleTaskProgress(
-          state: task.state,
-          receivedBytes: task.receivedBytes,
-          totalBytes: task.totalBytes,
-          error: task.error,
-        );
-      }
-      state = next;
-
-      // A bundle that just finished downloading may now be installed —
-      // drop the cached FutureProvider so the cards re-check the disk.
-      final completed = next.entries
-          .where((e) => e.value.state == DownloadTaskState.completed)
-          .map((e) => e.key)
-          .toSet();
-      if (completed.length != _completedGroups.length ||
-          !completed.containsAll(_completedGroups)) {
-        _completedGroups = completed;
-        ref.invalidate(meloTtsBundleDownloadedProvider);
-        ref.invalidate(kokoroTtsBundleDownloadedProvider);
-      }
-      _completedGroups = completed;
-    });
-    return {};
-  }
-
-  TtsBundleTaskProgress? progressFor(String groupId) => state[groupId];
-
-  /// Delegates cancel to the shared service and lets the engine stream
-  /// refresh this notifier.
-  Future<void> cancel(String groupId) async {
-    final service = ref.read(chineseTtsBundleServiceProvider);
-    for (final descriptor in service.descriptors) {
-      if ('tts-${descriptor.bundleDirName}' == groupId) {
-        await service.cancel(descriptor);
-        return;
-      }
-    }
-  }
-}
-
 /// Provider for the Piper TTS downloader instance.
 final piperTtsDownloaderProvider = Provider<PiperTtsDownloader>((ref) {
   return PiperTtsDownloader();
+});
+
+/// Provider for the Kokoro TTS downloader instance.
+final kokoroTtsDownloaderProvider = Provider<KokoroTtsDownloader>((ref) {
+  return KokoroTtsDownloader();
 });
 
 final modelDownloaderProvider = Provider<ModelDownloader>((ref) {
@@ -130,6 +48,11 @@ final downloadedPiperTtsVariantsProvider =
       final downloader = ref.read(piperTtsDownloaderProvider);
       return downloader.getDownloadedVariants();
     });
+
+/// Whether the Kokoro bundle is fully downloaded.
+final kokoroTtsDownloadedProvider = FutureProvider<bool>((ref) async {
+  return ref.read(kokoroTtsDownloaderProvider).isDownloaded();
+});
 
 // ── KittenTTS Download Progress ──
 
@@ -370,6 +293,95 @@ class PiperTtsDownloadNotifier
         .map((f) => f.fraction)
         .fold<double>(0.0, (a, b) => a + b);
     return total / variantProgress.length;
+  }
+}
+
+// ── Kokoro TTS Download Progress ──
+
+/// Tracks download progress for the Kokoro bundle, keyed by archive name.
+final kokoroTtsDownloadProgressProvider =
+    NotifierProvider<
+      KokoroTtsDownloadNotifier,
+      Map<String, KokoroTtsFileProgress>
+    >(() => KokoroTtsDownloadNotifier());
+
+class KokoroTtsDownloadNotifier
+    extends Notifier<Map<String, KokoroTtsFileProgress>> {
+  StreamSubscription<KokoroTtsFileProgress>? _subscription;
+  Completer<void>? _completer;
+
+  @override
+  Map<String, KokoroTtsFileProgress> build() {
+    ref.onDispose(() {
+      _subscription?.cancel();
+      _subscription = null;
+      _completer = null;
+    });
+    return {};
+  }
+
+  Future<void> startDownload() async {
+    final completer = Completer<void>();
+    _completer = completer;
+    state = {...state};
+
+    final downloader = ref.read(kokoroTtsDownloaderProvider);
+
+    _subscription?.cancel();
+    _subscription = downloader.downloadModel().listen(
+      (progress) {
+        if (!ref.mounted) return;
+        state = {...state, progress.fileName: progress};
+      },
+      onDone: () {
+        _subscription = null;
+        _completer = null;
+        if (ref.mounted) {
+          ref.invalidate(kokoroTtsDownloadedProvider);
+        }
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (e) {
+        _ModelLog.error('Kokoro TTS download error: $e');
+        _subscription = null;
+        _completer = null;
+        if (!completer.isCompleted) completer.complete();
+      },
+    );
+    return completer.future;
+  }
+
+  void cancelDownload() {
+    if (!ref.mounted) return;
+    ref.read(kokoroTtsDownloaderProvider).cancelDownload();
+    _subscription?.cancel();
+    _subscription = null;
+    final completer = _completer;
+    _completer = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+    state = {};
+  }
+
+  Future<void> deleteModel() async {
+    if (!ref.mounted) return;
+    cancelDownload();
+    await ref.read(kokoroTtsDownloaderProvider).deleteModel();
+    if (!ref.mounted) return;
+    state = {};
+    ref.invalidate(kokoroTtsDownloadedProvider);
+  }
+
+  bool get isDownloading =>
+      state.isNotEmpty && !state.values.every((f) => f.isComplete);
+
+  double get overallFraction {
+    if (state.isEmpty) return 0.0;
+    final total = state.values
+        .map((f) => f.fraction)
+        .fold<double>(0.0, (a, b) => a + b);
+    return total / state.length;
   }
 }
 

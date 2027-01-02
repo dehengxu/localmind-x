@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter_gemma/flutter_gemma.dart' as gemma;
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localmind/core/inference/local_inference.dart';
 import 'package:localmind/core/models/enums.dart';
 import 'package:localmind/core/services/crash_report_service.dart';
 import 'package:localmind/features/chat/data/chat_api_error.dart';
@@ -690,6 +691,49 @@ void main() {
     );
   });
 
+  test(
+    'a failing retained-session close on TTL expiry does not escape',
+    () async {
+      final uncaught = <Object>[];
+      await runZonedGuarded(() async {
+        final ttlService = OnDeviceChatService(
+          inferenceService,
+          retainedSessionTtl: const Duration(milliseconds: 20),
+        );
+        try {
+          final done = ttlService
+              .sendMessage(
+                server: _server(),
+                modelId: 'qwen3-0.6b',
+                messages: [
+                  _message('hi', id: 'user-1'),
+                  _message('', id: 'assistant-1', role: MessageRole.assistant),
+                ],
+                params: ChatParameters.defaults(),
+              )
+              .listen((_) {})
+              .asFuture<void>();
+          await _waitFor(
+            () =>
+                inferenceService.sessions.length == 1 &&
+                inferenceService.sessions.single.didGenerate,
+          );
+          final session = inferenceService.sessions.single;
+          session.throwOnClose = true;
+          session.responses.add(const gemma.TextResponse('hello'));
+          await session.responses.close();
+          await done;
+          await _waitFor(() => session.closeCount == 1);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        } finally {
+          ttlService.dispose();
+        }
+      }, (error, stack) => uncaught.add(error));
+
+      expect(uncaught, isEmpty);
+    },
+  );
+
   test('handled inference errors do not activate crash reporting', () async {
     final responses = <ChatResponse>[];
     final done = chatService
@@ -718,6 +762,33 @@ void main() {
       isTrue,
     );
     expect(CrashReportService.instance.currentCrash.value, isNull);
+  });
+
+  test('stopping a slow native turn defers close without a crash', () async {
+    inferenceService.drainTimeout = const Duration(milliseconds: 1);
+    final responses = <ChatResponse>[];
+    final done = chatService
+        .sendMessage(
+          server: _server(),
+          modelId: 'qwen3-0.6b',
+          messages: [_message('long reply')],
+          params: ChatParameters.defaults(),
+        )
+        .listen(responses.add)
+        .asFuture<void>();
+
+    await _waitFor(
+      () => inferenceService.sessions.singleOrNull?.didGenerate == true,
+    );
+    final native = inferenceService.sessions.single;
+    chatService.cancelStream();
+    await done;
+
+    expect(responses.single.type, ChatResponseType.done);
+    expect(native.closeCount, 0);
+
+    await native.responses.close();
+    await _waitFor(() => native.closeCount == 1);
   });
 
   test(
@@ -1014,6 +1085,138 @@ void main() {
     expect(first.closeCount, 1);
     expect(inferenceService.toolLists.last.single.name, 'get_weather');
   });
+
+  test(
+    'user turn preempts an active auxiliary run instead of returning busy',
+    () async {
+      final coordinator = InferenceCoordinator();
+      final inferenceService = _FakeInferenceService();
+      final chatService = OnDeviceChatService(
+        inferenceService,
+        coordinator: coordinator,
+      );
+
+      final auxEvents = <ChatResponse>[];
+      final auxDone = chatService
+          .sendMessage(
+            server: _server(),
+            modelId: 'gemma-4',
+            messages: [
+              _message('Name this chat', id: 'title-generation-prompt'),
+            ],
+            params: ChatParameters.defaults(),
+          )
+          .listen(auxEvents.add)
+          .asFuture<void>();
+
+      await _waitFor(
+        () =>
+            inferenceService.sessions.length == 1 &&
+            inferenceService.sessions.first.didGenerate,
+      );
+      final auxSession = inferenceService.sessions.first;
+
+      final userEventsFuture = chatService
+          .sendMessage(
+            server: _server(),
+            modelId: 'gemma-4',
+            messages: [_message('Hello', id: 'user-1')],
+            params: ChatParameters.defaults(),
+          )
+          .toList();
+
+      await _waitFor(() => auxSession.stopCount > 0);
+      await auxSession.responses.close();
+      await auxDone;
+
+      await _waitFor(
+        () =>
+            inferenceService.sessions.length == 2 &&
+            inferenceService.sessions.last.didGenerate,
+      );
+      final userSession = inferenceService.sessions.last;
+      userSession.responses.add(const gemma.TextResponse('Hi there'));
+      await userSession.responses.close();
+
+      final userEvents = await userEventsFuture;
+      expect(
+        userEvents.where((e) => e.type == ChatResponseType.error),
+        isEmpty,
+      );
+      expect(
+        userEvents
+            .where((e) => e.type == ChatResponseType.message)
+            .map((e) => e.content)
+            .join(),
+        'Hi there',
+      );
+    },
+  );
+
+  test(
+    'user turn waits for a cancelling turn to drain instead of returning busy',
+    () async {
+      final coordinator = InferenceCoordinator();
+      final inferenceService = _FakeInferenceService();
+      final chatService = OnDeviceChatService(
+        inferenceService,
+        coordinator: coordinator,
+      );
+
+      final firstSub = chatService
+          .sendMessage(
+            server: _server(),
+            modelId: 'gemma-4',
+            messages: [_message('First', id: 'user-1')],
+            params: ChatParameters.defaults(),
+          )
+          .listen((_) {});
+
+      await _waitFor(
+        () =>
+            inferenceService.sessions.length == 1 &&
+            inferenceService.sessions.first.didGenerate,
+      );
+      final firstSession = inferenceService.sessions.first;
+
+      // Start second turn while the first is still winding down.
+      final secondEventsFuture = chatService
+          .sendMessage(
+            server: _server(),
+            modelId: 'gemma-4',
+            messages: [_message('Second', id: 'user-2')],
+            params: ChatParameters.defaults(),
+          )
+          .toList();
+
+      Timer(const Duration(milliseconds: 25), () {
+        unawaited(firstSub.cancel());
+        unawaited(firstSession.responses.close());
+      });
+
+      await _waitFor(
+        () =>
+            inferenceService.sessions.length == 2 &&
+            inferenceService.sessions.last.didGenerate,
+      );
+      final secondSession = inferenceService.sessions.last;
+      secondSession.responses.add(const gemma.TextResponse('Second reply'));
+      await secondSession.responses.close();
+
+      final secondEvents = await secondEventsFuture;
+      expect(
+        secondEvents.where((e) => e.type == ChatResponseType.error),
+        isEmpty,
+      );
+      expect(
+        secondEvents
+            .where((e) => e.type == ChatResponseType.message)
+            .map((e) => e.content)
+            .join(),
+        'Second reply',
+      );
+    },
+  );
 }
 
 class _FakeInferenceService implements OnDeviceInferenceService {
@@ -1024,6 +1227,7 @@ class _FakeInferenceService implements OnDeviceInferenceService {
   int createCount = 0;
   int recoverCount = 0;
   bool canReuseChatSession = true;
+  Duration? drainTimeout;
 
   @override
   bool get isLoaded => true;
@@ -1039,6 +1243,7 @@ class _FakeInferenceService implements OnDeviceInferenceService {
     String? systemInstruction,
     List<gemma.Tool> tools = const [],
     bool? supportImage,
+    int? maxTokens,
   }) async {
     createCount++;
     toolLists.add(tools);
@@ -1046,6 +1251,9 @@ class _FakeInferenceService implements OnDeviceInferenceService {
     supportImages.add(supportImage);
     final session = _FakeInferenceSession();
     sessions.add(session);
+    if (drainTimeout case final timeout?) {
+      return DrainingInferenceSession(session, drainTimeout: timeout);
+    }
     return session;
   }
 
@@ -1060,6 +1268,7 @@ class _FakeInferenceSession implements OnDeviceInferenceSession {
   final List<gemma.Message> messages = [];
   int stopCount = 0;
   int closeCount = 0;
+  bool throwOnClose = false;
   bool didGenerate = false;
   int get generationCount => _responseStreams.length;
   StreamController<gemma.ModelResponse> get responses => _responseStreams.last;
@@ -1085,6 +1294,7 @@ class _FakeInferenceSession implements OnDeviceInferenceSession {
   @override
   Future<void> close() async {
     closeCount++;
+    if (throwOnClose) throw StateError('close failed');
   }
 }
 

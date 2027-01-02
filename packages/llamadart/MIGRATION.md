@@ -2,6 +2,66 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.20.1` -> `0.20.2`: opt-in `Qwen3WindowedAsrAdapter` and `SpeechToTextCapabilities.inputMode`
+
+`SpeechToTextModel` accepts the new opt-in `Qwen3WindowedAsrAdapter` (a `final class`
+subtype of `Qwen3AsrAdapter`) for bounded 8-second windowed live PCM recognition
+on native Qwen3-ASR. Exhaustive `switch` statements over `SpeechToTextAdapter`
+that match `Qwen3AsrAdapter` already match `Qwen3WindowedAsrAdapter` unless they
+handle the windowed subtype explicitly. `SpeechToTextEngine.attach` refuses
+`Qwen3WindowedAsrAdapter` because it requires exclusive engine ownership via
+`SpeechToTextEngine.load`.
+
+`SpeechToTextCapabilities.inputMode` is exposed as a public extension getter
+returning `SpeechToTextInputMode` (`unavailable`, `wholeInput`, `windowed`, or
+`stateful`), so external `implements SpeechToTextCapabilities` classes need no
+new instance member.
+
+## `0.20.0` -> `0.20.1`: experimental speech `LlamaCppLiveAsrAdapter` and `streamingInputUnsupportedReason`
+
+`SpeechToTextAdapter` is `sealed` and gains `LlamaCppLiveAsrAdapter` for native
+llama.cpp live PCM speech recognition. Exhaustive `switch` expressions over
+`SpeechToTextAdapter` need a case for `LlamaCppLiveAsrAdapter()`.
+
+`SpeechToTextCapabilities` also gains the optional nullable field
+`String? streamingInputUnsupportedReason`. External classes that
+`implement SpeechToTextCapabilities` must add that getter; callers that
+construct `SpeechToTextCapabilities(...)` are unaffected because the parameter
+defaults to `null`.
+
+## `0.19.x` -> `0.20.0`: streamed text-to-speech event
+
+`TextToSpeechEvent` is sealed and gains the experimental subtype
+`TextToSpeechAudioChunkEvent`, which `TextToSpeechTask.events` emits only for a
+request with `streamAudio: true`. Code that switches exhaustively over
+`TextToSpeechEvent` needs a case for it, or can use `is` checks:
+
+```dart
+task.events.listen((TextToSpeechEvent event) {
+  if (event is TextToSpeechAudioChunkEvent) {
+    play(event.samples);
+  }
+});
+```
+
+Custom `BackendTextToSpeech` backends compile unchanged: the new
+`supportsIncrementalAudio`, `streamAudio` and `BackendTextToSpeechProgress.audio`
+members are optional fields that default to off.
+
+## `0.19.x` -> `0.20.0`: native runtime overrides and FLUX.1 Kontext
+
+- Native runtimes must be built from llama.cpp `v1.0.0`. A
+  `llamadart_native_tag` or `llamadart_native_path` override pointing at an
+  older build now throws `LlamaUnsupportedException` before a model loads;
+  point it at a `llamadart-native` release built from llama.cpp `v1.0.0`
+  (`v1.0.0` or `v1.0.0-1`), or remove it.
+- FLUX.1 Kontext reference editing is refused on the bundled
+  `stable-diffusion-native@v0.4.0`: `supportsReferenceImageEditing` reports
+  false and a request with reference images throws
+  `LlamaUnsupportedException` until it is requalified
+  ([#1222](https://github.com/leehack/llamadart/issues/1222)). Check the
+  capability before offering reference editing.
+
 ## `0.19.6` -> `0.19.7`: image generation `ComputeDevice.auto` on macOS x86_64
 
 No Dart API changes. On macOS x86_64 (Intel Macs and Rosetta), image generation
@@ -397,9 +457,10 @@ Float32 PCM when bridge assets v0.1.64+ positively probe the modality
 and projector first. Paths and image URLs throw `LlamaUnsupportedException`.
 Older or mismatched bridge assets retain text embeddings and report media
 unavailable with an upgrade diagnostic. The default pinned assets include the API;
-EmbeddingGemma-2 vectors are qualified on Chrome CPU wasm memory64 against
-native CPU/Metal; repeated media batches are qualified only on memory64. Hardware WebGPU is
-unqualified. Text-only content keeps legacy `embed` support on pooling NONE.
+EmbeddingGemma-2 vectors are qualified on Chrome CPU wasm memory64 and on
+WebGPU (Apple GPU, Chrome, Metal) against native CPU/Metal; other GPUs are
+unqualified. Repeated media batches are also qualified on wasm32 from assets
+v0.1.76 (measured on the pinned assets); memory64 stays recommended for headroom. Text-only content keeps legacy `embed` support on pooling NONE.
 Image bytes are always encoded data; width/height are ignored for embeddings.
 Reserved mixed-input media markers are unsupported, matching native.
 

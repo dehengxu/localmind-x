@@ -8,9 +8,12 @@ import '../../chat/data/mcp_server_manager.dart';
 import '../../chat/data/tools/tool_definition.dart';
 import '../../chat/providers/chat_mcp_providers.dart';
 import '../../chat/providers/tooling_providers.dart';
+import '../../chat/views/components/auto_approved_tools_list.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/system_insets.dart';
+import 'components/tool_round_limit_setting.dart';
+import 'components/web_search_settings_card.dart';
 
 class McpToolsScreen extends ConsumerWidget {
   const McpToolsScreen({super.key});
@@ -95,6 +98,16 @@ class McpToolsScreen extends ConsumerWidget {
                       ref.read(settingsProvider.notifier).setMcpEnabled(value);
                     },
                   ),
+                  if (settings.autoApprovedTools.isNotEmpty)
+                    _McpPanel(
+                      child: AutoApprovedToolsList(
+                        title: l10n.auto_approved_tools_all_chats,
+                        tools: settings.autoApprovedTools,
+                        onRemove: (tool) => ref
+                            .read(settingsProvider.notifier)
+                            .setToolAutoApproved(tool, false),
+                      ),
+                    ),
                   if (settings.mcpEnabled) ...[
                     _McpToggleSetting(
                       label: l10n.new_chat_mcp_default,
@@ -103,6 +116,7 @@ class McpToolsScreen extends ConsumerWidget {
                           .read(settingsProvider.notifier)
                           .setNewChatMcpEnabled(value),
                     ),
+                    const ToolRoundLimitSetting(),
                     _McpToggleSetting(
                       label: l10n.calendar_access,
                       description: l10n.calendar_access_desc,
@@ -116,6 +130,7 @@ class McpToolsScreen extends ConsumerWidget {
                         );
                         if (value) {
                           final cal = ref.read(calendarServiceProvider);
+                          if (cal.isRequestingAccess) return;
                           final granted = await cal.requestAccess();
                           if (granted) {
                             settingsNotifier.setCalendarToolsEnabled(true);
@@ -148,6 +163,7 @@ class McpToolsScreen extends ConsumerWidget {
                         );
                         if (value) {
                           final location = ref.read(locationServiceProvider);
+                          if (location.isRequestingAccess) return;
                           final granted = await location.requestAccess();
                           if (granted) {
                             settingsNotifier.setLocationToolsEnabled(true);
@@ -208,6 +224,8 @@ class McpToolsScreen extends ConsumerWidget {
                                   ref.invalidate(availableToolsProvider),
                             ),
                           ],
+                          const SizedBox(height: 16),
+                          const WebSearchSettingsCard(),
                           const SizedBox(height: 16),
                           toolsCard,
                         ],
