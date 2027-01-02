@@ -8390,6 +8390,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try Chatting'**
   String get setup_try_chatting;
+
+  /// No description provided for @open_source_licenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Source Licenses'**
+  String get open_source_licenses;
+
+  /// No description provided for @open_source_licenses_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'LocalMind is built on the work of other open-source projects. Their copyright notices and licences travel with the app and are listed below.'**
+  String get open_source_licenses_intro;
+
+  /// No description provided for @open_source_license_repository.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository'**
+  String get open_source_license_repository;
+
+  /// No description provided for @open_source_license_license_text.
+  ///
+  /// In en, this message translates to:
+  /// **'License text'**
+  String get open_source_license_license_text;
+
+  /// No description provided for @privacy_policy_page_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the summary of how LocalMind handles your data. The full policy is published together with the App Store listing.'**
+  String get privacy_policy_page_intro;
+
+  /// No description provided for @privacy_policy_storage_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything stays on this device'**
+  String get privacy_policy_storage_title;
+
+  /// No description provided for @privacy_policy_storage_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your conversations, personas, settings, downloaded models and voices are stored locally on this device. The app has no account system and no server of its own, so nothing is uploaded by the app itself.'**
+  String get privacy_policy_storage_body;
+
+  /// No description provided for @privacy_policy_providers_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Third-party model providers'**
+  String get privacy_policy_providers_title;
+
+  /// No description provided for @privacy_policy_providers_body.
+  ///
+  /// In en, this message translates to:
+  /// **'When you connect Ollama, LM Studio, OpenRouter, Requesty, Ollama Cloud or any OpenAI-compatible endpoint, your prompts, attachments and uploaded files are sent directly to that provider so it can answer them. Cloud providers process that data under their own privacy policies and terms. API keys you enter are stored on this device and are sent only to the provider you configured.'**
+  String get privacy_policy_providers_body;
+
+  /// No description provided for @privacy_policy_no_tracking_title.
+  ///
+  /// In en, this message translates to:
+  /// **'No analytics, no tracking'**
+  String get privacy_policy_no_tracking_title;
+
+  /// No description provided for @privacy_policy_no_tracking_body.
+  ///
+  /// In en, this message translates to:
+  /// **'LocalMind contains no analytics, advertising or crash-reporting SDK, and it does not read the advertising identifier of your device. Nothing about your usage is collected by the developers of this app.'**
+  String get privacy_policy_no_tracking_body;
+
+  /// No description provided for @privacy_policy_permissions_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get privacy_policy_permissions_title;
+
+  /// No description provided for @privacy_policy_permissions_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone, speech recognition, photo library, calendar, location and local network access are requested only when you use the feature that needs them, and each one can be revoked in the iOS Settings app.'**
+  String get privacy_policy_permissions_body;
+
+  /// No description provided for @privacy_policy_network_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Network access'**
+  String get privacy_policy_network_title;
+
+  /// No description provided for @privacy_policy_network_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The app talks to the model servers you configure. Cleartext HTTP is allowed only for local networking, so a model server running on your own LAN can be reached over http://.'**
+  String get privacy_policy_network_body;
+
+  /// No description provided for @privacy_policy_children_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Children'**
+  String get privacy_policy_children_title;
+
+  /// No description provided for @privacy_policy_children_body.
+  ///
+  /// In en, this message translates to:
+  /// **'LocalMind is not directed to children under 13, and it does not knowingly collect personal information from them.'**
+  String get privacy_policy_children_body;
+
+  /// No description provided for @privacy_policy_hosted_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Full policy'**
+  String get privacy_policy_hosted_title;
+
+  /// No description provided for @privacy_policy_hosted_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The hosted privacy policy URL that goes into the App Store Connect metadata is published together with the listing and is linked from this page once it is live.'**
+  String get privacy_policy_hosted_body;
 }
 
 class _AppLocalizationsDelegate
